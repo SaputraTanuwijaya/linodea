@@ -268,6 +268,13 @@ pub fn run() {
                 reminders: Mutex::new(store),
                 ai: ai::AiService::new(),
             });
+            // The windows are `"create": false` in tauri.conf.json and built here,
+            // after `manage`. Tauri builds config windows *before* setup(), and a
+            // bundled page loads fast enough to invoke a command in that gap and
+            // get "state not managed" back instead of an answer.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
             desktop::setup_desktop_integration(app)?;
             shortcut::setup_global_shortcut(app)?;
 

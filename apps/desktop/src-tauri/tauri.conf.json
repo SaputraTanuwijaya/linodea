@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Linodea",
         "width": 620,
         "height": 130,
@@ -30,6 +31,7 @@
       },
       {
         "label": "alert",
+        "create": false,
         "title": "Linodea Alert",
         "width": 360,
         "height": 140,
@@ -44,6 +46,7 @@
       },
       {
         "label": "timer",
+        "create": false,
         "title": "Linodea Timer",
         "width": 220,
         "height": 136,
@@ -58,6 +61,7 @@
       },
       {
         "label": "confirm",
+        "create": false,
         "title": "Linodea",
         "width": 380,
         "height": 200,
