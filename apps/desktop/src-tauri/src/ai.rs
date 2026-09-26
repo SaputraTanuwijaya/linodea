@@ -362,11 +362,42 @@ async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response
     if status.is_success() {
         return Ok(response);
     }
+    let body = response.text().await.unwrap_or_default();
+    Err(gemini_error(status, &body))
+}
 
-    let error = match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-            AiCommandError::new("invalid_key", "Gemini rejected this API key.")
-        }
+/// The status code alone is not enough: Google answers a bad key with 400, the
+/// same status as a malformed request, and only the body's `reason` tells the
+/// two apart.
+fn gemini_error(status: StatusCode, body: &str) -> AiCommandError {
+    let error = serde_json::from_str::<GoogleErrorBody>(body)
+        .map(|body| body.error)
+        .unwrap_or_default();
+    let has_reason = |reason: &str| {
+        error
+            .details
+            .iter()
+            .any(|detail| detail.reason.as_deref() == Some(reason))
+    };
+
+    if status == StatusCode::UNAUTHORIZED || has_reason("API_KEY_INVALID") {
+        return AiCommandError::new("invalid_key", "Gemini rejected this API key.");
+    }
+    if status == StatusCode::FORBIDDEN {
+        return AiCommandError::new(
+            "key_not_allowed",
+            "This API key is not allowed to use Gemini.",
+        );
+    }
+    if error.status == "FAILED_PRECONDITION"
+        && error.message.to_ascii_lowercase().contains("location")
+    {
+        return AiCommandError::new(
+            "region_unsupported",
+            "Gemini is not available in this region.",
+        );
+    }
+    match status {
         StatusCode::NOT_FOUND => AiCommandError::new(
             "unsupported_model",
             "The selected Gemini model is no longer available.",
@@ -378,9 +409,14 @@ async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response
         status if status.is_server_error() => {
             AiCommandError::new("provider_error", "Gemini is temporarily unavailable.")
         }
-        _ => AiCommandError::new("invalid_request", "Gemini rejected the request."),
-    };
-    Err(error)
+        _ if error.message.is_empty() => {
+            AiCommandError::new("invalid_request", "Gemini rejected the request.")
+        }
+        _ => AiCommandError::new(
+            "invalid_request",
+            format!("Gemini rejected the request: {}", error.message),
+        ),
+    }
 }
 
 fn sanitize_model_id(model: &str) -> Result<String, AiCommandError> {
@@ -529,6 +565,27 @@ fn model_rank(a: &AiModel, b: &AiModel) -> std::cmp::Ordering {
 }
 
 #[derive(Debug, Deserialize)]
+struct GoogleErrorBody {
+    #[serde(default)]
+    error: GoogleError,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct GoogleError {
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    details: Vec<GoogleErrorDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GoogleErrorDetail {
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GeminiGenerateResponse {
     #[serde(default)]
     candidates: Vec<GeminiCandidate>,
@@ -598,6 +655,55 @@ mod tests {
             validate_normalization(result).unwrap_err().code,
             "invalid_response"
         );
+    }
+
+    /// Google's real answer to a bad key, captured with a dummy key.
+    const BAD_KEY_BODY: &str = r#"{"error": {"code": 400,
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "INVALID_ARGUMENT",
+        "details": [
+            {"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+             "reason": "API_KEY_INVALID", "domain": "googleapis.com",
+             "metadata": {"service": "generativelanguage.googleapis.com"}},
+            {"@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+             "locale": "en-US",
+             "message": "API key not valid. Please pass a valid API key."}]}}"#;
+
+    #[test]
+    fn a_bad_key_is_reported_as_a_bad_key_despite_the_400() {
+        assert_eq!(
+            gemini_error(StatusCode::BAD_REQUEST, BAD_KEY_BODY).code,
+            "invalid_key"
+        );
+    }
+
+    #[test]
+    fn google_errors_map_to_specific_codes() {
+        let region = r#"{"error": {"code": 400, "status": "FAILED_PRECONDITION",
+            "message": "User location is not supported for the API use."}}"#;
+        let cases = [
+            (StatusCode::UNAUTHORIZED, "", "invalid_key"),
+            (StatusCode::FORBIDDEN, "", "key_not_allowed"),
+            (StatusCode::BAD_REQUEST, region, "region_unsupported"),
+            (StatusCode::NOT_FOUND, "", "unsupported_model"),
+            (StatusCode::TOO_MANY_REQUESTS, "", "quota_exceeded"),
+            (StatusCode::SERVICE_UNAVAILABLE, "<html>", "provider_error"),
+            (StatusCode::BAD_REQUEST, "not json", "invalid_request"),
+        ];
+        for (status, body, code) in cases {
+            assert_eq!(gemini_error(status, body).code, code, "{status} {body}");
+        }
+    }
+
+    #[test]
+    fn an_unrecognized_rejection_keeps_googles_explanation() {
+        let body = r#"{"error": {"code": 400, "status": "INVALID_ARGUMENT",
+            "message": "Request contains an invalid argument."}}"#;
+        let error = gemini_error(StatusCode::BAD_REQUEST, body);
+        assert_eq!(error.code, "invalid_request");
+        assert!(error
+            .message
+            .ends_with("Request contains an invalid argument."));
     }
 
     #[test]
