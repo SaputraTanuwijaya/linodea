@@ -23,6 +23,12 @@ export function AiAssistSection({
   const [connectionOpen, setConnectionOpen] = useState(!state.status.configured);
   const [guideOpen, setGuideOpen] = useState(!state.status.configured);
   const attemptedRefresh = useRef(false);
+  const { refreshStatus } = controller;
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
   useEffect(() => {
     if (
       !attemptedRefresh.current &&

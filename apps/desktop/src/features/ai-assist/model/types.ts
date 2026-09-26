@@ -64,6 +64,7 @@ export interface AiAssistController {
   saveApiKey: (apiKey: string) => Promise<boolean>;
   removeApiKey: () => Promise<void>;
   refreshModels: () => Promise<void>;
+  refreshStatus: () => Promise<void>;
   normalize: (
     request: Omit<AiNormalizationRequest, "model">,
   ) => Promise<AiNormalizationResult>;

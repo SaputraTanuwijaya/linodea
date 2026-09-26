@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
+// The OS stores the key under `{CREDENTIAL_USER}.{CREDENTIAL_SERVICE}`. Renaming
+// either one orphans every key users have already saved.
 const CREDENTIAL_SERVICE: &str = "io.github.saputratanuwijaya.linodea.ai";
 const CREDENTIAL_USER: &str = "gemini-developer-api";
 
@@ -704,6 +706,27 @@ mod tests {
         assert!(error
             .message
             .ends_with("Request contains an invalid argument."));
+    }
+
+    /// Touches the real OS credential store under a test-only name. Run with
+    /// `cargo test -- --ignored saved_key_outlives_the_session`.
+    #[test]
+    #[ignore = "writes to the real OS credential store"]
+    fn saved_key_outlives_the_session() {
+        const TEST_SERVICE: &str = "io.github.saputratanuwijaya.linodea.ai.test";
+        configure_default_credential_store().unwrap();
+        Entry::new(TEST_SERVICE, CREDENTIAL_USER)
+            .unwrap()
+            .set_password("test-key")
+            .unwrap();
+
+        // A fresh entry reads from the OS, exactly as the next launch does.
+        let entry = Entry::new(TEST_SERVICE, CREDENTIAL_USER).unwrap();
+        assert_eq!(entry.get_password().unwrap(), "test-key");
+        // "Session" persistence would drop the key at sign-out.
+        #[cfg(windows)]
+        assert_eq!(entry.get_attributes().unwrap()["persistence"], "Enterprise");
+        entry.delete_credential().unwrap();
     }
 
     #[test]
