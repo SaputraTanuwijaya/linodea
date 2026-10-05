@@ -135,7 +135,11 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
     if (!Number.isFinite(dueMs)) {
       continue;
     }
-    const createdMs = new Date(reminder.createdAt).getTime();
+    // When the reminder was last changed: created, edited, snoozed, or rolled
+    // to its next occurrence. A prealert whose moment had already passed by
+    // then is stale — the user just set this schedule, so it would only pop a
+    // wrong "In 1 hour" straight away.
+    const changedMs = new Date(reminder.updatedAt).getTime();
     const record: FireRecord = store[reminder.id] ?? {};
 
     // Already surfaced as `missed` — inert here; it waits in the list until the
@@ -175,9 +179,9 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
       for (const offset of sortedOffsets) {
         const fireMs = dueMs - offset.minutes * MS_PER_MINUTE;
         // Skip prealerts whose fire-time is already past T-due (offset 0),
-        // that would have fired before the reminder existed, or already fired.
+        // that came no later than the reminder's last change, or already fired.
         if (fireMs >= dueMs) continue;
-        if (Number.isFinite(createdMs) && fireMs < createdMs) continue;
+        if (Number.isFinite(changedMs) && fireMs <= changedMs) continue;
         if (record.prealerts?.includes(offset.minutes)) continue;
         // Not yet time — record it as a candidate for the next precise wake.
         if (fireMs > now) {

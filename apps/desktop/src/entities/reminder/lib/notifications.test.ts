@@ -2,8 +2,8 @@
  * Tests for the reminder notification state machine (`notifyDueReminders`).
  *
  * Pins the behavior of every branch — future / on-time-due / late-fire /
- * missed / already-missed / prealert-dedupe / recurring-advance / snooze-timing
- * — by driving the function over an in-memory world with a fake clock. It reads
+ * missed / already-missed / prealert-dedupe / stale-prealert / recurring-advance
+ * / snooze-timing — by driving the function over an in-memory world with a fake clock. It reads
  * through `listReminderNodes` / `getReminderFireRecords` and writes through the
  * command wrappers, so we mock those boundaries.
  *
@@ -244,6 +244,43 @@ describe("notifyDueReminders", () => {
     await notifyDueReminders();
 
     expect(prealertAlerts()).toHaveLength(1); // no second prealert
+  });
+
+  it("skips a prealert whose moment passed before the reminder was last edited", async () => {
+    // Saputra's 2026-10-05 countdown: created 55 min ago, re-saved just now as
+    // "1 hour" from now. The 1-hour prealert lands on the edit itself — it
+    // used to fire straight away and hide the countdown window.
+    const r = makeReminder({
+      createdAt: iso(-55 * MIN),
+      updatedAt: BASE_ISO,
+      scheduledAt: iso(60 * MIN),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 24 * 60 }, { minutes: 60 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 60 * MIN);
+  });
+
+  it("does not pop old prealerts right after a snooze, but keeps ones still ahead", async () => {
+    // Created two days ago, snoozed just now for 10 minutes: the 1-day and
+    // 1-hour prealerts belong to the old schedule; the 5-minute one is ahead.
+    const r = makeReminder({
+      createdAt: iso(-2 * 24 * 60 * MIN),
+      updatedAt: BASE_ISO,
+      status: "snoozed",
+      scheduledAt: iso(-1 * MIN),
+      snoozedUntil: iso(10 * MIN),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 24 * 60 }, { minutes: 60 }, { minutes: 5 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 5 * MIN);
   });
 
   it("advances a recurring reminder instead of completing it", async () => {
