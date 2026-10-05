@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -13,6 +14,12 @@ use tauri::{
 /// yet be listening when the very first `show_confirm` fires at startup (the
 /// autostart prompt) — without it the window would show empty.
 static PENDING_CONFIRM: Mutex<Option<String>> = Mutex::new(None);
+
+/// When the shown countdown ends (epoch ms). Set by `show_timer`, cleared by
+/// `dismiss_timer` (its ✕, or reaching zero). An alert only *hides* the timer
+/// window and leaves this set, so `hide_alert` can bring back a countdown that
+/// still has time left.
+static TIMER_TARGET_MS: Mutex<Option<i64>> = Mutex::new(None);
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const ALERT_WINDOW_LABEL: &str = "alert";
@@ -117,7 +124,8 @@ pub fn show_alert(app: &AppHandle, payload: AlertPayload) -> tauri::Result<()> {
     // *itself* when its countdown hits zero — the same instant the alert fires.
     // Whichever won that race decided whether the timer covered the alert.
     // Hiding it here makes the order explicit instead of raced. The timer is
-    // display-only, so an alert outranks it.
+    // display-only, so an alert outranks it — but only while the alert is up:
+    // `hide_alert` brings back a countdown that is still running.
     let _ = hide_timer(app);
 
     let window = alert_window(app)?;
@@ -132,8 +140,12 @@ pub fn show_alert(app: &AppHandle, payload: AlertPayload) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Hide the alert window once its queue has drained, and bring back the
+/// countdown it covered if that countdown is still running.
 pub fn hide_alert(app: &AppHandle) -> tauri::Result<()> {
-    alert_window(app)?.hide()
+    alert_window(app)?.hide()?;
+    restore_timer(app);
+    Ok(())
 }
 
 /// Data for the on-screen countdown timer window. The timer webview ticks the
@@ -155,14 +167,65 @@ pub fn show_timer(app: &AppHandle, payload: TimerPayload) -> tauri::Result<()> {
     // two numbers free to drift, which they did when the progress bar was added.
     let _ = window.set_size(LogicalSize::new(TIMER_SIZE.0, TIMER_SIZE.1));
     let _ = position_bottom_right(&window, TIMER_SIZE);
+    if let Ok(mut target) = TIMER_TARGET_MS.lock() {
+        *target = Some(payload.target_ms);
+    }
     let _ = app.emit_to(TIMER_WINDOW_LABEL, TIMER_EVENT, payload);
     window.show()?;
     raise_to_top(&window);
     Ok(())
 }
 
-pub fn hide_timer(app: &AppHandle) -> tauri::Result<()> {
+/// Hide the timer window for now (an alert needs the spot). The countdown is
+/// remembered; `restore_timer` can show it again.
+fn hide_timer(app: &AppHandle) -> tauri::Result<()> {
     timer_window(app)?.hide()
+}
+
+/// End the countdown display: its ✕, or reaching zero. Unlike `hide_timer`,
+/// nothing brings it back afterwards.
+pub fn dismiss_timer(app: &AppHandle) -> tauri::Result<()> {
+    if let Ok(mut target) = TIMER_TARGET_MS.lock() {
+        *target = None;
+    }
+    hide_timer(app)
+}
+
+/// Show the countdown again after an alert hid it, if it still has time left.
+/// One that ran out while hidden is forgotten instead — its own alert has
+/// already fired. The timer webview kept its state while hidden and re-renders
+/// the remaining time on its next tick.
+fn restore_timer(app: &AppHandle) {
+    let running = match TIMER_TARGET_MS.lock() {
+        Ok(mut target) => {
+            let running = countdown_running(*target, now_ms());
+            if !running {
+                *target = None;
+            }
+            running
+        }
+        Err(_) => false,
+    };
+    if !running {
+        return;
+    }
+    if let Ok(window) = timer_window(app) {
+        let _ = window.show();
+        raise_to_top(&window);
+    }
+}
+
+/// Whether a countdown ending at `target_ms` still has time left at `now_ms`.
+fn countdown_running(target_ms: Option<i64>, now_ms: i64) -> bool {
+    target_ms.is_some_and(|target| target > now_ms)
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// Which decision the confirm window is asking about. The webview renders the
@@ -437,8 +500,8 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 #[cfg(test)]
 mod tests {
     use super::{
-        alert_size, marker_answered, startup_action, write_marker, StartupAction,
-        ALERT_SIZE_INSISTENT, ALERT_SIZE_NORMAL, ALERT_SIZE_SUBTLE,
+        alert_size, countdown_running, marker_answered, startup_action, write_marker,
+        StartupAction, ALERT_SIZE_INSISTENT, ALERT_SIZE_NORMAL, ALERT_SIZE_SUBTLE,
     };
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -464,6 +527,18 @@ mod tests {
         assert!(ALERT_SIZE_NORMAL.1 > ALERT_SIZE_SUBTLE.1);
         assert!(ALERT_SIZE_INSISTENT.0 > ALERT_SIZE_NORMAL.0);
         assert!(ALERT_SIZE_INSISTENT.1 > ALERT_SIZE_NORMAL.1);
+    }
+
+    #[test]
+    fn a_countdown_comes_back_after_an_alert_only_while_it_has_time_left() {
+        let now = 1_000_000;
+        // An alert covered a countdown that is still going: show it again.
+        assert!(countdown_running(Some(now + 5 * 60_000), now));
+        // It ran out while the alert was up (its own alert, usually): stay hidden.
+        assert!(!countdown_running(Some(now), now));
+        assert!(!countdown_running(Some(now - 1), now));
+        // Dismissed with ✕, or never started: nothing to bring back.
+        assert!(!countdown_running(None, now));
     }
 
     #[test]

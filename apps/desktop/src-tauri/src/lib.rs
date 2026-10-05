@@ -213,7 +213,7 @@ fn show_timer(app: tauri::AppHandle, payload: desktop::TimerPayload) -> Result<(
 
 #[tauri::command]
 fn dismiss_timer(app: tauri::AppHandle) -> Result<(), String> {
-    desktop::hide_timer(&app).map_err(|error| error.to_string())
+    desktop::dismiss_timer(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

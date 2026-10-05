@@ -8,7 +8,9 @@
  *
  * It is purely a display: the reminder scheduler still owns firing the alert at
  * the exact instant. At zero the window just hides itself; `✕` dismisses early
- * (the reminder still fires). A new `/countdown` replaces the shown timer.
+ * (the reminder still fires). A new `/countdown` replaces the shown timer. Any
+ * alert hides this window while it is up; Rust shows it again afterwards if the
+ * countdown still has time left, and this page's state survives the hide.
  *
  * A progress bar under the digits shows elapsed-vs-remaining at a glance, since
  * a number alone doesn't say whether 5 minutes is nearly-done or barely-started.
