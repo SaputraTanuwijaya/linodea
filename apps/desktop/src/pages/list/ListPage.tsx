@@ -23,6 +23,7 @@ import {
   isActionable,
   isCountdown,
   listReminderNodes,
+  showCountdownTimer,
   updateReminderNode,
   updateReminderNodeStatus,
 } from "@/entities/reminder";
@@ -193,6 +194,12 @@ export function ListPage({
           status: "pending",
           updatedAt: new Date().toISOString(),
         });
+      }
+      // A countdown that got a new time restarts its on-screen timer, which
+      // would otherwise keep counting to the old one.
+      const targetMs = Date.parse(scheduledAt);
+      if (parsed.countdown && targetMs > Date.now()) {
+        showCountdownTimer(parsed.draft.title, targetMs);
       }
     });
   }

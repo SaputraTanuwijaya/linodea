@@ -59,6 +59,7 @@ import {
   isActionable,
   listReminderNodes,
   moveReminderNode,
+  showCountdownTimer,
 } from "@/entities/reminder";
 import type { Strings } from "@/shared/i18n";
 import {
@@ -517,12 +518,7 @@ export function CapturePage({
       // `/countdown` reminders get an on-screen countdown timer. Display-only:
       // the scheduler still fires the alert at the exact instant.
       if (activeParseResult.countdown && activeParseResult.draft.scheduledAt) {
-        void invoke("show_timer", {
-          payload: {
-            title: reminder.title,
-            targetMs: Date.parse(activeParseResult.draft.scheduledAt),
-          },
-        }).catch(() => undefined);
+        showCountdownTimer(reminder.title, Date.parse(activeParseResult.draft.scheduledAt));
       }
 
       clearInput();

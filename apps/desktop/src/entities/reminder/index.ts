@@ -9,6 +9,7 @@ export {
   listReminderNodes,
   moveReminderNode,
   setReminderTags,
+  showCountdownTimer,
   updateReminderNode,
   updateReminderNodeStatus,
 } from "./api/commands";
