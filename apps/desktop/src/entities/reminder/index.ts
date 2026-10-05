@@ -17,6 +17,7 @@ export {
   collectTagsInUse,
   createLinkedReminderNode,
   createReminderNode,
+  editKeepsTiming,
   groupChainsByTag,
   isActionable,
   isCountdown,
