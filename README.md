@@ -126,7 +126,7 @@ packages/types/     shared types
 packages/config/    shared config
 ```
 
-Linodea is built with AI assistance. Every release is tested by hand by one person before it ships, and the source is public, so you can judge the code yourself.
+Linodea is built with AI assistance. Every release runs an automated test suite and is then tested by hand, by the developer and a small group of beta testers, before it ships. The source is public, so you can judge the code yourself.
 
 ## Support
 
