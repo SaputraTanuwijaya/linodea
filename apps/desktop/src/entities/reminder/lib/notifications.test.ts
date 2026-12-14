@@ -264,6 +264,25 @@ describe("notifyDueReminders", () => {
     expect(result.nextFireMs).toBe(BASE_MS + 60 * MIN);
   });
 
+  it("skips a prealert as long as the whole wait, even after minute rounding", async () => {
+    // `in 30m coffee break` typed 40 s past the minute: the parser rounds the
+    // due time up to 30m20s away, so the 30-minute prealert falls 20 s after
+    // saving. It used to pop right away; the 10-minute one is still useful.
+    vi.setSystemTime(new Date(BASE_MS + 20 * 1000));
+    const r = makeReminder({
+      createdAt: BASE_ISO,
+      updatedAt: BASE_ISO,
+      scheduledAt: iso(30 * MIN + 20 * 1000),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 30 }, { minutes: 10 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 20 * MIN + 20 * 1000);
+  });
+
   it("does not pop old prealerts right after a snooze, but keeps ones still ahead", async () => {
     // Created two days ago, snoozed just now for 10 minutes: the 1-day and
     // 1-hour prealerts belong to the old schedule; the 5-minute one is ahead.

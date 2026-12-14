@@ -72,6 +72,15 @@ const MS_PER_MINUTE = 60_000;
  */
 const LATE_FIRE_WINDOW_MS = 5 * MS_PER_MINUTE;
 
+/**
+ * How long after a reminder was set its first prealert may fire. A heads-up
+ * within a minute of setting the reminder tells the user nothing they don't
+ * already know. The minute also covers the parser rounding a relative time to
+ * the nearest minute: `in 30m coffee break` typed at 12:00:40 is due at 12:31,
+ * so its 30-minute prealert fell at 12:01, twenty seconds after saving.
+ */
+const PREALERT_MIN_NOTICE_MS = MS_PER_MINUTE;
+
 export type NotificationPermissionState = "unknown" | "granted" | "denied";
 
 export interface DueNotificationResult {
@@ -179,9 +188,12 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
       for (const offset of sortedOffsets) {
         const fireMs = dueMs - offset.minutes * MS_PER_MINUTE;
         // Skip prealerts whose fire-time is already past T-due (offset 0),
-        // that came no later than the reminder's last change, or already fired.
+        // that come less than a minute after the reminder's last change, or
+        // already fired.
         if (fireMs >= dueMs) continue;
-        if (Number.isFinite(changedMs) && fireMs <= changedMs) continue;
+        if (Number.isFinite(changedMs) && fireMs <= changedMs + PREALERT_MIN_NOTICE_MS) {
+          continue;
+        }
         if (record.prealerts?.includes(offset.minutes)) continue;
         // Not yet time — record it as a candidate for the next precise wake.
         if (fireMs > now) {
