@@ -9,6 +9,7 @@ export {
   listReminderNodes,
   moveReminderNode,
   setReminderTags,
+  showCountdownTimer,
   updateReminderNode,
   updateReminderNodeStatus,
 } from "./api/commands";
@@ -17,6 +18,7 @@ export {
   collectTagsInUse,
   createLinkedReminderNode,
   createReminderNode,
+  editKeepsTiming,
   groupChainsByTag,
   isActionable,
   isCountdown,

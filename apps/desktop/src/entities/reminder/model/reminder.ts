@@ -4,7 +4,12 @@
  * Pure transforms over reminder data — no React, no I/O.
  */
 
-import { hasCountdownCommand, type AnchorLinkResult } from "@linodea/parser";
+import {
+  hasCountdownCommand,
+  parseReminder,
+  type AnchorLinkResult,
+  type PreferredLanguage,
+} from "@linodea/parser";
 import type { ChainNode, ReminderNode, ReminderParseResult } from "@linodea/types";
 
 /** Section key for reminders with no tags. Not a valid tag — `normalizeTag`
@@ -136,6 +141,28 @@ export function createLinkedReminderNode(
  *  flag isn't stored, so it is read back from the raw input the user typed. */
 export function isCountdown(reminder: ReminderNode): boolean {
   return hasCountdownCommand(reminder.rawInput);
+}
+
+/**
+ * Whether editing `reminder`'s text to `editedInput` leaves its timing alone:
+ * the time and repeat words mean the same as in the stored raw input. Both are
+ * parsed against the same `now`, so a relative phrase like "1 hour" or
+ * "30m lagi" matches itself even though the reminder was first parsed earlier;
+ * only a real change to the time words counts. A stored input the local parser
+ * can't time (an AI-assisted capture) never matches.
+ */
+export function editKeepsTiming(
+  reminder: ReminderNode,
+  editedInput: string,
+  options: { now: Date; preferredLanguage: PreferredLanguage },
+): boolean {
+  const before = parseReminder(reminder.rawInput, options).draft;
+  const after = parseReminder(editedInput, options).draft;
+  return (
+    before.scheduledAt !== undefined &&
+    before.scheduledAt === after.scheduledAt &&
+    JSON.stringify(before.recurrence) === JSON.stringify(after.recurrence)
+  );
 }
 
 /** A reminder still in play — not done, not cancelled. */
