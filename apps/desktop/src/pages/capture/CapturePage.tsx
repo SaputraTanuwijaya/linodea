@@ -710,5 +710,5 @@ function errorCode(error: unknown): string {
   ) {
     return (error as AiCommandError).code;
   }
-  return "provider_error";
+  return "internal";
 }

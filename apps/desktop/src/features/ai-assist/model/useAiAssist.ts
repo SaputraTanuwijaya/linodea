@@ -30,27 +30,27 @@ export function useAiAssist(): AiAssistController {
     error: null,
   }));
 
-  useEffect(() => {
-    let mounted = true;
-    void readAiStatus()
-      .then((status) => {
-        if (!mounted) return;
-        setState((current) => ({
-          ...current,
-          status,
-          config: status.configured
-            ? current.config
-            : persistConfig({ ...current.config, enabled: false }),
-        }));
-      })
-      .catch((error) => {
-        if (!mounted) return;
-        setState((current) => ({ ...current, error: asAiCommandError(error) }));
-      });
-    return () => {
-      mounted = false;
-    };
+  // Read at startup and again whenever the AI panel opens, so a single failed
+  // read cannot make a saved key look lost for the rest of the session.
+  const refreshStatus = useCallback(async () => {
+    try {
+      const status = await readAiStatus();
+      setState((current) => ({
+        ...current,
+        status,
+        error: null,
+        config: status.configured
+          ? current.config
+          : persistConfig({ ...current.config, enabled: false }),
+      }));
+    } catch (error) {
+      setState((current) => ({ ...current, error: asAiCommandError(error) }));
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
 
   const updateConfig = useCallback((patch: Partial<AiAssistConfig>) => {
     setState((current) => {
@@ -165,6 +165,7 @@ export function useAiAssist(): AiAssistController {
       saveApiKey,
       removeApiKey,
       refreshModels,
+      refreshStatus,
       normalize,
       clearError,
     }),
@@ -174,6 +175,7 @@ export function useAiAssist(): AiAssistController {
       saveApiKey,
       removeApiKey,
       refreshModels,
+      refreshStatus,
       normalize,
       clearError,
     ],

@@ -49,7 +49,7 @@ function throwAiError(error: unknown): never {
 export function asAiCommandError(error: unknown): AiCommandError {
   if (isAiCommandError(error)) return error;
   return {
-    code: "provider_error",
+    code: "internal",
     message: typeof error === "string" ? error : "AI Assist failed.",
   };
 }
