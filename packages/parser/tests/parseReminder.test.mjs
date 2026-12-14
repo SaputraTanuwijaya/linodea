@@ -936,3 +936,63 @@ test("/link drops `at` before an absolute time too", () => {
   assert.equal(r.title, "dinner");
   assert.equal(r.scheduledAt, "2026-05-22T13:00:00.000Z");
 });
+
+// --- Durations in more than one piece ---
+// `1h30m` matched nothing, and `in 1h 30m` scheduled an hour out with "30m"
+// left in the title. Now = 18:00Z, so 1h30m lands at 19:30Z.
+
+test("a duration in several pieces adds them up", () => {
+  const cases = [
+    "in 1h30m stretch",
+    "in 1h 30m stretch",
+    "in 1 hour 30 minutes stretch",
+    "in 1 hour and 30 minutes stretch",
+    "1 jam 30 menit lagi stretch",
+    "1 jam dan 30 menit lagi stretch",
+    "in one hour thirty minutes stretch",
+  ];
+  for (const input of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, "2026-05-21T19:30:00.000Z", input);
+    assert.equal(result.draft.title, "stretch", input);
+  }
+});
+
+test("a later piece must use a smaller unit, or the duration ends", () => {
+  // `30m 2 days` is not a duration of 2 days and 30 minutes.
+  const result = parseReminderWithNow("in 30m 2 days notice", options);
+  assert.equal(result.draft.scheduledAt, "2026-05-21T18:30:00.000Z");
+  assert.equal(result.draft.title, "2 days notice");
+});
+
+test("a unit that starts a word is still not a unit", () => {
+  const result = parseReminderWithNow("run 5 miles in 30m", options);
+  assert.equal(result.draft.title, "run 5 miles");
+  assert.equal(result.draft.scheduledAt, "2026-05-21T18:30:00.000Z");
+});
+
+test("/link reads a duration in several pieces", () => {
+  const before = parseAnchorLink("pack bags 1h30m before", anchorOpts);
+  assert.equal(before.scheduledAt, "2026-05-22T05:30:00.000Z"); // 14:00 - 1h30m
+  assert.equal(before.title, "pack bags");
+  assert.deepEqual(before.issues, []);
+
+  const after = parseAnchorLink("check in to hotel 2 jam 30 menit after", anchorOpts);
+  assert.equal(after.scheduledAt, "2026-05-22T09:30:00.000Z"); // 14:00 + 2h30m
+  assert.equal(after.kind, "offset");
+  assert.equal(after.title, "check in to hotel");
+});
+
+test("`jam` as the hours unit is not read as a clock time", () => {
+  // `jam 30` here is part of `2 jam 30 menit`, not 30 o'clock.
+  const r = parseAnchorLink("siapkan 2 jam 30 menit sebelum", anchorOpts);
+  assert.equal(r.kind, "offset");
+  assert.equal(r.scheduledAt, "2026-05-22T04:30:00.000Z"); // 14:00 - 2h30m
+  assert.equal(r.title, "siapkan");
+
+  // A clock `jam` is untouched.
+  assert.equal(
+    parseReminderWithNow("tanggal 17 jam 8 rapat", options).draft.title,
+    "rapat",
+  );
+});
