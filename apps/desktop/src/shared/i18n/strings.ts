@@ -489,7 +489,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       },
       ai: {
         label: "/ai",
-        description: "Open AI Assist setup, API key, and model selection.",
+        description: "Open AI Assist setup, Gemini API key, and model selection.",
       },
       list: {
         label: "/list",
@@ -760,7 +760,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       },
       ai: {
         label: "/ai",
-        description: "Buka setup Bantuan AI, kunci API, dan pilihan model.",
+        description: "Buka setup Bantuan AI, kunci API Gemini, dan pilihan model.",
       },
       list: {
         label: "/list",
