@@ -890,3 +890,49 @@ test("no offset/time links at the anchor instant and flags it", () => {
   assert.equal(r.scheduledAt, "2026-05-22T07:00:00.000Z"); // the anchor itself
   assert.ok(r.issues.some((i) => i.code === "missing_time"));
 });
+
+// --- A word that only introduces the clock time leaves the title with it ---
+// `call mom at 7pm` used to save the title "call mom at".
+
+test("`at` before a clock time leaves the title", () => {
+  const cases = [
+    ["call mom at 7pm", "call mom", "2026-05-22T12:00:00.000Z"],
+    ["call mom tomorrow at 7pm", "call mom", "2026-05-23T12:00:00.000Z"],
+    ["at 7pm call mom", "call mom", "2026-05-22T12:00:00.000Z"],
+    ["dinner at 19:00", "dinner", "2026-05-22T12:00:00.000Z"],
+    ["call mom @7pm", "call mom", "2026-05-22T12:00:00.000Z"],
+  ];
+  for (const [input, title, scheduledAt] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.title, title, input);
+    assert.equal(result.draft.scheduledAt, scheduledAt, input);
+  }
+});
+
+test("Indonesian `pada` / `pukul` before a clock time leave the title", () => {
+  const cases = [
+    ["telpon mama pada jam 7 malam", "telpon mama"],
+    ["telpon mama pada pukul 7 malam", "telpon mama"],
+    ["rapat pukul 19:00", "rapat"],
+  ];
+  for (const [input, title] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.title, title, input);
+    assert.equal(result.draft.scheduledAt, "2026-05-22T12:00:00.000Z", input);
+  }
+});
+
+test("only the connector directly before the time is taken", () => {
+  const result = parseReminderWithNow("look at the report at 9am", options);
+  assert.equal(result.draft.title, "look at the report");
+
+  // `at` inside a word is not a connector.
+  assert.equal(parseReminderWithNow("chat 7pm", options).draft.title, "chat");
+});
+
+test("/link drops `at` before an absolute time too", () => {
+  const r = parseAnchorLink("dinner at 8pm", anchorOpts);
+
+  assert.equal(r.title, "dinner");
+  assert.equal(r.scheduledAt, "2026-05-22T13:00:00.000Z");
+});

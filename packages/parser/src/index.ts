@@ -447,11 +447,6 @@ function parseDateTime(
     const clock = relative.days !== undefined ? time : undefined;
     if (clock && relative.days !== undefined) {
       const baseDate = addDaysInTimezone(now, timezone, relative.days);
-      const connector = findRelativeClockConnector(
-        input,
-        relative.segment.end,
-        clock.segment.start,
-      );
       return {
         scheduledAt: localDateTimeToUtcIso(
           {
@@ -464,11 +459,7 @@ function parseDateTime(
           },
           timezone,
         ),
-        segments: [
-          relative.segment,
-          ...(connector ? [connector] : []),
-          clock.segment,
-        ],
+        segments: [relative.segment, clock.segment],
         issues: clock.issue ? [clock.issue] : [],
         hasScheduledAt: true,
         hasDate: true,
@@ -497,14 +488,9 @@ function parseDateTime(
   const dateIssues: ParserIssue[] = dateFinding?.issue ? [dateFinding.issue] : [];
   const calendarDate = earlyCalendarDate;
   const timeIssues: ParserIssue[] = time?.issue ? [time.issue] : [];
-  const calendarConnector =
-    calendarDate && time
-      ? findRelativeClockConnector(input, calendarDate.segment.end, time.segment.start)
-      : undefined;
   const segments = [
     ...(dateMatch ? [dateMatch.segment] : []),
     ...(calendarDate ? [calendarDate.segment] : []),
-    ...(calendarConnector ? [calendarConnector] : []),
     ...(time ? [time.segment] : []),
   ];
 
@@ -720,17 +706,6 @@ function findRelativeTime(input: string):
 
 function isDayUnit(unit: string): boolean {
   return ["d", "day", "days", "hari"].includes(unit.toLowerCase());
-}
-
-function findRelativeClockConnector(
-  input: string,
-  start: number,
-  end: number,
-): TextSegment | undefined {
-  if (end <= start) return undefined;
-  return /^\s*(?:at|pukul)\s*$/i.test(input.slice(start, end))
-    ? { start, end }
-    : undefined;
 }
 
 /** Weekday name → index (0 = Sunday). EN full + 3-letter; ID full. */
@@ -1153,9 +1128,35 @@ function makeAmbiguousIssue(
   };
 }
 
-function findClockTime(
-  input: string,
-): { parts: TimeParts; segment: TextSegment; issue?: ParserIssue } | undefined {
+/**
+ * A word that only introduces the clock time after it: `at 7pm`, `@ 7pm`,
+ * `pukul 19:00`, `pada jam 7 malam`, `pada pukul 7 malam`. It has to leave the
+ * title together with the time — `call mom at 7pm` used to save the title
+ * "call mom at". Only the words directly before the time are taken, so the
+ * `at` in `look at the report at 9am` stays.
+ */
+const CLOCK_CONNECTOR_BEFORE = /(?:^|\s)(?:at|@|pada|pukul)(?:\s+(?:pada|pukul))?\s*$/i;
+
+type ClockTimeFinding = { parts: TimeParts; segment: TextSegment; issue?: ParserIssue };
+
+function findClockTime(input: string): ClockTimeFinding | undefined {
+  const found = matchClockTime(input);
+  if (!found) return undefined;
+
+  const before = input.slice(0, found.segment.start);
+  const connector = CLOCK_CONNECTOR_BEFORE.exec(before);
+  if (!connector) return found;
+
+  // The pattern may have consumed the whitespace in front of the word; keep
+  // that outside the segment so removal can't glue the neighbours together.
+  const leading = connector[0].length - connector[0].trimStart().length;
+  return {
+    ...found,
+    segment: { start: connector.index + leading, end: found.segment.end },
+  };
+}
+
+function matchClockTime(input: string): ClockTimeFinding | undefined {
   const english = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(input);
   if (english?.index !== undefined) {
     return {
