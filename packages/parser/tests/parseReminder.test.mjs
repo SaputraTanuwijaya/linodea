@@ -996,3 +996,19 @@ test("`jam` as the hours unit is not read as a clock time", () => {
     "rapat",
   );
 });
+
+test("a duration can have a decimal part, written with a dot or a comma", () => {
+  // `1.5 jam lagi` used to read as `5 jam` and schedule five hours out.
+  for (const input of ["1.5 jam lagi rapat", "1,5 jam lagi rapat", "in 1.5 hours rapat"]) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, "2026-05-21T19:30:00.000Z", input);
+    assert.equal(result.draft.title, "rapat", input);
+  }
+
+  // Half a day is an exact instant, not a day count for a clock time.
+  const days = parseReminderWithNow("in 2.5 days rapat", options);
+  assert.equal(days.draft.scheduledAt, "2026-05-24T06:00:00.000Z");
+
+  // A comma that separates words is not a decimal point.
+  assert.equal(parseReminderWithNow("beli 2, 3 jam lagi", options).draft.title, "beli 2");
+});

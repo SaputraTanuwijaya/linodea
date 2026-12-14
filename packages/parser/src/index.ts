@@ -694,11 +694,23 @@ function findRelativeTime(input: string):
 }
 
 /**
+ * A duration's amount: a number word, or digits with an optional decimal part
+ * written either way (`1.5 jam`, `1,5 jam`). Without the decimal, `1.5 jam
+ * lagi` read as `5 jam` and was scheduled five hours out.
+ */
+const DURATION_AMOUNT = `\\d{1,3}(?:[.,]\\d{1,2})?|${NUMBER_WORD_ALTERNATION}`;
+
+function durationAmountToNumber(token: string): number {
+  if (/^\d+(?:[.,]\d+)?$/.test(token)) return Number(token.replace(",", "."));
+  return amountToNumber(token);
+}
+
+/**
  * One `<amount><unit>` piece of a duration. A letter right after the unit
  * means it was the start of a word (`5 miles`, `2 apples`), not a unit; a
  * digit is allowed because the next piece can follow with no space (`1h30m`).
  */
-const DURATION_PART = `(${AMOUNT})\\s*(${RELATIVE_UNITS})(?![\\p{L}_])`;
+const DURATION_PART = `(${DURATION_AMOUNT})\\s*(${RELATIVE_UNITS})(?![\\p{L}_])`;
 const DURATION_START = new RegExp(`\\b(?:in\\s+)?${DURATION_PART}`, "giu");
 /** A further piece: `30m`, ` 30 menit`, `, 30 minutes`, ` and 30 minutes`, ` dan 30 menit`. */
 const DURATION_NEXT = new RegExp(`\\s*(?:,\\s*|(?:and|dan)\\s+)?${DURATION_PART}`, "iuy");
@@ -720,7 +732,7 @@ function findDuration(
   input: string,
 ): { ms: number; days?: number; segment: TextSegment } | undefined {
   for (const first of input.matchAll(DURATION_START)) {
-    const amount = amountToNumber(first[1]);
+    const amount = durationAmountToNumber(first[1]);
     if (Number.isNaN(amount)) continue;
 
     let ms = relativeUnitToMs(amount, first[2]);
@@ -732,7 +744,7 @@ function findDuration(
       DURATION_NEXT.lastIndex = end;
       const next = DURATION_NEXT.exec(input);
       if (!next) break;
-      const nextAmount = amountToNumber(next[1]);
+      const nextAmount = durationAmountToNumber(next[1]);
       const nextUnitMs = relativeUnitToMs(1, next[2]);
       if (Number.isNaN(nextAmount) || nextUnitMs >= unitMs) break;
       ms += relativeUnitToMs(nextAmount, next[2]);
@@ -749,8 +761,11 @@ function findDuration(
     return {
       ms,
       // Whole days alone can take a clock time (`in 2 days at 9am`); a
-      // duration with hours or minutes in it is an exact instant.
-      days: pieces === 1 && isDayUnit(first[2]) ? amount : undefined,
+      // duration with hours, minutes or half a day in it is an exact instant.
+      days:
+        pieces === 1 && isDayUnit(first[2]) && Number.isInteger(amount)
+          ? amount
+          : undefined,
       segment: { start: first.index, end },
     };
   }
