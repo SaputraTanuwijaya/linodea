@@ -1012,3 +1012,28 @@ test("a duration can have a decimal part, written with a dot or a comma", () => 
   // A comma that separates words is not a decimal point.
   assert.equal(parseReminderWithNow("beli 2, 3 jam lagi", options).draft.title, "beli 2");
 });
+
+// --- Dotted clock times (`jam 7.30`) ---
+// `jam 7.30` fired at 07:00, `7.30pm` at 18:00 ("30pm"), and `besok 7.30 malam`
+// two days out at 06:00 ("30 malam").
+
+test("a dot separates hours from minutes where the number is marked as a time", () => {
+  const cases = [
+    ["besok jam 7.30 rapat", "2026-05-23T00:30:00.000Z"],
+    ["jam 19.00 rapat", "2026-05-22T12:00:00.000Z"],
+    ["besok 7.30 malam rapat", "2026-05-23T12:30:00.000Z"],
+    ["rapat 7.30pm", "2026-05-22T12:30:00.000Z"],
+    ["besok pukul 19.30 rapat", "2026-05-23T12:30:00.000Z"],
+  ];
+  for (const [input, scheduledAt] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, scheduledAt, input);
+    assert.equal(result.draft.title, "rapat", input);
+  }
+});
+
+test("a bare dotted number is not a time", () => {
+  const result = parseReminderWithNow("versi 2.10 rilis besok jam 9", options);
+  assert.equal(result.draft.title, "versi 2.10 rilis");
+  assert.equal(result.draft.scheduledAt, "2026-05-23T02:00:00.000Z");
+});

@@ -1207,7 +1207,11 @@ const CLOCK_CONNECTOR_BEFORE = /(?:^|\s)(?:at|@|pada|pukul)(?:\s+(?:pada|pukul))
 
 type ClockTimeFinding = { parts: TimeParts; segment: TextSegment; issue?: ParserIssue };
 
-const INDONESIAN_CLOCK = /\bjam\s+(\d{1,2})(?::(\d{2}))?\s*(pagi|siang|sore|malam)?\b/gi;
+// Minutes may follow a dot as well as a colon (`jam 7.30`, `7.30pm`,
+// `7.30 malam`): Indonesian writes times that way. Without it `jam 7.30` fired
+// at 07:00 and `7.30pm` read as "30pm", i.e. 18:00. The dot is only accepted
+// where `jam`, am/pm or a time-of-day word already marks the number as a time.
+const INDONESIAN_CLOCK = /\bjam\s+(\d{1,2})(?:[:.](\d{2}))?\s*(pagi|siang|sore|malam)?\b/gi;
 /** A duration unit at the start of the text that follows. */
 const UNIT_NEXT = new RegExp(`^\\s*(?:${RELATIVE_UNITS})(?![\\p{L}_])`, "iu");
 
@@ -1229,7 +1233,7 @@ function findClockTime(input: string): ClockTimeFinding | undefined {
 }
 
 function matchClockTime(input: string): ClockTimeFinding | undefined {
-  const english = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(input);
+  const english = /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i.exec(input);
   if (english?.index !== undefined) {
     return {
       parts: toTwelveHourTime(
@@ -1282,7 +1286,7 @@ function matchClockTime(input: string): ClockTimeFinding | undefined {
   // when `pagi/siang/sore/malam` immediately follows the number. Checked after
   // the `jam` form above, which already covers `jam 7 pagi`.
   const markerOnly =
-    /\b(\d{1,2})(?::(\d{2}))?\s+(pagi|siang|sore|malam)\b/i.exec(input);
+    /\b(\d{1,2})(?:[:.](\d{2}))?\s+(pagi|siang|sore|malam)\b/i.exec(input);
   if (markerOnly?.index !== undefined) {
     return {
       parts: toIndonesianTime(
@@ -1300,7 +1304,11 @@ function matchClockTime(input: string): ClockTimeFinding | undefined {
   // Bare 24-hour time (`19:00`) — recognized with or without a date word. The
   // pattern is strict (`16:9`, `2:5`, `16:90` don't match), so the false-match
   // risk is low. Time-only resolves to today, or tomorrow if already past.
-  const bare = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(input);
+  // With a dot (`19.00`) it needs `pukul` in front: on its own, `versi 2.10`
+  // is a version number, not ten past two.
+  const bare =
+    /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(input) ??
+    /(?<=\bpukul\s+)([01]?\d|2[0-3])\.([0-5]\d)\b/i.exec(input);
   if (!bare || bare.index === undefined) {
     return undefined;
   }
