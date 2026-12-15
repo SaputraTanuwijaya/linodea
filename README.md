@@ -15,13 +15,13 @@
 
 <p align="center">
   <a href="https://github.com/SaputraTanuwijaya/linodea/releases/latest">Download</a> ·
-  <a href="https://saputratanuwijaya.github.io/linodea-landing/">Website</a> ·
-  <a href="https://saputratanuwijaya.github.io/linodea-landing/#demo">Watch the video</a> ·
+  <a href="https://linodea.app/">Website</a> ·
+  <a href="https://linodea.app/#demo">Watch the video</a> ·
   <a href="#support">Support</a>
 </p>
 
 <p align="center">
-  <a href="https://saputratanuwijaya.github.io/linodea-landing/#demo"><img src=".github/readme/capture.webp" width="800" alt="Typing 'call mom 7pm' into Linodea's capture bar over an email draft. The stopwatch stops at 2.20 seconds, and the email typing carries on."></a>
+  <a href="https://linodea.app/#demo"><img src=".github/readme/capture.webp" width="800" alt="Typing 'call mom 7pm' into Linodea's capture bar over an email draft. The stopwatch stops at 2.20 seconds, and the email typing carries on."></a>
   <br>
   <sub>A still from the promo video, where the typing is animated at a steady pace. Click to watch the whole video, with sound.</sub>
 </p>
