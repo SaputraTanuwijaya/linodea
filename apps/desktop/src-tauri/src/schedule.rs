@@ -57,6 +57,16 @@ pub const HORIZON_DAYS: i64 = 14;
 
 const MS_PER_DAY: i64 = 24 * 60 * 60 * 1000;
 
+/// How long after a reminder was last set a prealert has to fall to be armed.
+///
+/// The same rule as the desktop's `PREALERT_MIN_NOTICE_MS`. Captured times are
+/// rounded to the minute, so "in 30m coffee break" typed at 12:00:40 is due at
+/// 12:31, and its 30-minute prealert lands at 12:01: still in the future when
+/// the phone collects it, and ringing seconds after the reminder was set. A
+/// prealert is notice ahead of time; one that arrives before a minute has
+/// passed is no notice at all.
+const PREALERT_MIN_NOTICE_MS: i64 = 60_000;
+
 /// One alarm to arm, already resolved to a moment in time.
 ///
 /// The desktop expands prealerts rather than sending offsets for the phone to
@@ -189,10 +199,22 @@ fn chain_of(reminder: &ReminderNode, by_id: &HashMap<&str, &ReminderNode>) -> Op
 /// a smaller version of that, it is a confusing notification for something
 /// about to happen anyway. T-due is always included and is never dropped, since
 /// it is the reminder itself.
-fn alarms_for(fire_at_ms: Option<i64>, now_ms: i64, offsets: &[i64]) -> Vec<Alarm> {
+///
+/// A prealert within [`PREALERT_MIN_NOTICE_MS`] of `changed_ms`, when the
+/// reminder was last set, is dropped too. An unreadable `changed_ms` skips only
+/// that check.
+fn alarms_for(
+    fire_at_ms: Option<i64>,
+    now_ms: i64,
+    changed_ms: Option<i64>,
+    offsets: &[i64],
+) -> Vec<Alarm> {
     let Some(due) = fire_at_ms else {
         return Vec::new();
     };
+    let earliest = changed_ms
+        .and_then(|changed| changed.checked_add(PREALERT_MIN_NOTICE_MS))
+        .map_or(now_ms, |floor| floor.max(now_ms));
 
     let mut alarms: Vec<Alarm> = offsets
         .iter()
@@ -202,7 +224,7 @@ fn alarms_for(fire_at_ms: Option<i64>, now_ms: i64, offsets: &[i64]) -> Vec<Alar
         .filter(|&&lead| lead > 0)
         .filter_map(|&lead| {
             let at = due.checked_sub(lead.checked_mul(60_000)?)?;
-            (at > now_ms).then_some(Alarm {
+            (at > earliest).then_some(Alarm {
                 at_ms: at,
                 lead_minutes: lead,
             })
@@ -235,7 +257,12 @@ fn view(
         previous_id: reminder.previous_id.clone(),
         next_id: reminder.next_id.clone(),
         fire_at_ms,
-        alarms: alarms_for(fire_at_ms, now_ms, offsets),
+        alarms: alarms_for(
+            fire_at_ms,
+            now_ms,
+            instant_ms(&reminder.updated_at),
+            offsets,
+        ),
         recurrence: reminder.recurrence.clone(),
     }
 }
@@ -605,6 +632,45 @@ mod tests {
             "no alarm may be in the past: {alarms:?}"
         );
         assert_eq!(alarms[1].at_ms, soon);
+    }
+
+    #[test]
+    fn a_prealert_within_a_minute_of_setting_the_reminder_is_dropped() {
+        // "in 30m coffee break" typed at NOW+40s is rounded to NOW+31m. Its
+        // 30-minute prealert falls at NOW+1m: in the future when the phone
+        // collects it 5 seconds later, and 20 seconds after the reminder was
+        // set. The desktop skips it (PREALERT_MIN_NOTICE_MS); so must the phone.
+        let set_at = NOW + 40_000;
+        let due = NOW + 31 * 60_000;
+        let mut coffee = reminder("a", "coffee break", at(31.0 / (24.0 * 60.0)));
+        coffee.updated_at = chrono::DateTime::from_timestamp_millis(set_at)
+            .expect("in range")
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+        let schedule = build(&[coffee], set_at + 5_000, HORIZON_DAYS, vec![30, 10], 1);
+        let alarms = &schedule.reminders[0].alarms;
+
+        let leads: Vec<i64> = alarms.iter().map(|a| a.lead_minutes).collect();
+        assert_eq!(leads, vec![10, 0], "the 30-minute warning came too soon");
+        assert_eq!(alarms[0].at_ms, due - 10 * 60_000);
+        assert_eq!(alarms[1].at_ms, due);
+    }
+
+    #[test]
+    fn an_unreadable_change_time_only_skips_the_minimum_notice_check() {
+        let mut odd = reminder("a", "Rapat", at(1.0));
+        odd.updated_at = "not a time".to_string();
+        let schedule = build_default(&[odd]);
+        let leads: Vec<i64> = schedule.reminders[0]
+            .alarms
+            .iter()
+            .map(|a| a.lead_minutes)
+            .collect();
+        assert_eq!(
+            leads,
+            vec![60, 0],
+            "the reminder and its fitting prealert stay"
+        );
     }
 
     #[test]
