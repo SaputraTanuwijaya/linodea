@@ -141,3 +141,10 @@ export function setReminderFireRecord(
 export function clearReminderFireRecordCommand(reminderId: string): Promise<void> {
   return invoke<void>("clear_reminder_fire_record", { reminderId });
 }
+
+/** Show the on-screen timer for a `/countdown` reminder, replacing any timer
+ * already shown. Display-only (the scheduler still fires the alert), so a
+ * failure is swallowed. */
+export function showCountdownTimer(title: string, targetMs: number): void {
+  void invoke("show_timer", { payload: { title, targetMs } }).catch(() => undefined);
+}

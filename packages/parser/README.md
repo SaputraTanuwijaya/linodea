@@ -30,6 +30,8 @@ Return type: `ReminderParseResult` from `@linodea/types`.
 
 - Units: **seconds** (`s`, `sec`, `detik`, `dtk`), **minutes** (`m`, `min`, `menit`), **hours** (`h`, `hr`, `jam`), **days** (`d`, `day`, `hari`).
 - The `in` prefix (EN) and `lagi` suffix (ID) are **optional**: `in 30m`, `5m`, `2 minutes`, `30 detik`, `2 jam lagi`, `in 3 days` all parse. A trailing word boundary after the unit guards against false matches (`run 5 miles`, `buy 2 apples` don't match).
+- A duration can come in **several pieces**, each a smaller unit than the one before: `1h30m`, `in 1h 30m`, `in 1 hour 30 minutes`, `2 hours and 30 minutes`, `1 jam 30 menit lagi`, `2 jam dan 30 menit`. The pieces are added up; a piece that isn't smaller (`in 30m 2 days`) ends the duration and stays in the title.
+- Amounts can have a **decimal part**, written with a dot or a comma: `1.5 jam lagi`, `1,5 jam lagi`, `in 1.5 hours`. A fractional day (`in 2.5 days`) is an exact instant, not a day for a clock time.
 - Relative **day** offsets can include a clock time: `in 2 days at 9am`, `2 hari lagi jam 9`. The day is applied in the reminder timezone, then the requested local clock is used.
 - **Spelled-out numbers** work anywhere a digit does (relative duration, recurrence interval, repeat count): `in three days`, `tiga hari lagi`, `every two weeks`, `sebanyak tiga kali`. Plus the Indonesian fused `se-` idiom — `sejam lagi` / `sehari lagi` = "in one hour/day" (units `detik/menit/jam/hari` only) — and English `in a/an <unit>` (`in a minute`, `in an hour`). The unit/cadence keyword that always follows is the precision guard, so ordinary titles (`buy three apples`, `call one person`) don't match. `a`/`an` additionally require the explicit `in` prefix (bare `take a day off` is not a duration). The number lexicon lives in `vocabularies.ts` (`NUMBER_WORDS`). **Scope:** single-token words + tens (EN `one`–`nineteen`, `twenty`–`ninety`; ID `satu`–`dua belas`). Compounds (`twenty-five`, `dua puluh lima`) and fractions (`half an hour`) are out of scope.
 - Relative reminders **snap to the nearest minute (`:00`)** by default, so firing is clean and predictable. Add the keyword **`/countdown`** anywhere in the input to keep the exact second instead (typed at `:47` → fires at `:47`); the keyword is stripped from the title. **Sub-minute durations always keep exact seconds** (snapping a 30s reminder to `:00` would be nonsense). The bare command name is exported as `COUNTDOWN_COMMAND_NAME` (single source of truth shared with the desktop slash-command registry), and `parseReminder` surfaces a `countdown: boolean` on its result so the UI can show the on-screen countdown timer.
@@ -51,11 +53,14 @@ Return type: `ReminderParseResult` from `@linodea/types`.
 
 ### Clock time
 
-- `8am`, `8:30pm`
-- `jam 7 pagi`, `jam 19`
+- `8am`, `8:30pm`, `8.30pm`
+- `jam 7 pagi`, `jam 19`, `jam 7.30`, `jam 19.00`
+- Minutes can follow a **dot** as well as a colon, but only where something marks the number as a time: `jam`, am/pm, a time-of-day marker (`7.30 malam`), or `pukul` (`pukul 19.00`). A bare dotted number is never a time (`versi 2.10` stays text).
+- A word that only introduces the time leaves the title with it: `at`, `@`, `pukul`, `pada` (`call mom at 7pm` → title `call mom`; `telpon mama pada jam 7 malam` → `telpon mama`). Only the words directly before the time are taken, so `look at the report at 9am` keeps its first `at`.
+- `jam N` followed by a duration unit is part of a duration, not a clock time (`2 jam 30 menit` is not 30 o'clock).
 - The `jam` keyword is **optional** when a time-of-day marker follows the number: `besok 7 pagi`, `3 sore`, `8 malam`. The marker is the whole guard — a bare number is never a time (`besok 7 bangun tidur` does not schedule).
 - Markers map per marker, not by one shared rule: **pagi** ≈ 00–11 (`12 pagi` = midnight); **siang** ≈ 10–15, so 10/11/12 are kept and 1–5 shift (`11 siang` = 11:00, `1 siang` = 13:00); **sore** always shifts (`3 sore` = 15:00); **malam** spans midnight — 6–11 shift, `12 malam` = 00:00, and 1–5 stay as small hours (`2 malam` = 02:00).
-- Bare 24-hour `19:00` — recognized with or without a date word. Time-only resolves to **today** if the time is still ahead, otherwise **tomorrow** (you can't schedule into the past). The pattern is strict (`16:9`, `2:5`, `16:90` don't match); separator is `:` only.
+- Bare 24-hour `19:00` — recognized with or without a date word. Time-only resolves to **today** if the time is still ahead, otherwise **tomorrow** (you can't schedule into the past). The pattern is strict (`16:9`, `2:5`, `16:90` don't match); separator is `:`, or `.` after `pukul`.
 
 ### Recurrence
 
@@ -95,7 +100,7 @@ This replaced six fixed categories (`university`/`investing`/`personal`/`tutorin
 
 For reminders chained to another (`/link` in the capture UI). Resolves the time **against the anchor's `scheduledAt`**, not now:
 
-- `30m before` / `1 jam after` → anchor ∓ offset. Sign comes from the `before`/`after` (`sebelum`/`setelah`) word, else `defaultDirection` (default `before`). Spelled numbers work (`tiga jam before`).
+- `30m before` / `1 jam after` → anchor ∓ offset. Sign comes from the `before`/`after` (`sebelum`/`setelah`) word, else `defaultDirection` (default `before`). Spelled numbers work (`tiga jam before`), and so do durations in several pieces (`1h30m before`, `2 jam 30 menit after`).
 - An absolute clock time (`jam 9`, `8pm`, `19:00`) → that time on the anchor's local date; direction is then **derived** by comparison.
 - Returns `{ title, scheduledAt, direction, role, kind, offsetMs?, issues }`. `role` (`prep`/`followup`) is derived from `direction` — position is the source of truth, so it can't contradict the time. No time at all → sits at the anchor instant + a `missing_time` issue (links rather than refuses).
 

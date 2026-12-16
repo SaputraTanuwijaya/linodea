@@ -32,9 +32,6 @@ function PhoneLinkSettingsContent({ bundle }: { bundle: SettingsBundle }) {
 
 export const phoneLinkSettingsSection: SettingsSectionDescriptor = {
   id: "phone-link",
-  // After Alerts (25): those decide how a reminder reaches you on this machine,
-  // this decides whether it can reach your phone as well.
-  order: 30,
   title: (s) => s.settings.phoneLink.title,
   hint: (s) => s.settings.phoneLink.hint,
   Component: PhoneLinkSettingsContent,

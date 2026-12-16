@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addRecurrenceInterval,
+  hasCountdownCommand,
   parseAnchorLink,
   parseReminderWithNow,
 } from "../dist/index.js";
@@ -296,6 +297,14 @@ test("/countdown keeps the exact second and is stripped from the title", () => {
   assert.ok(!/countdown/i.test(result.draft.title));
   // Flag surfaced so the capture UI can show the countdown timer window.
   assert.equal(result.countdown, true);
+});
+
+test("hasCountdownCommand matches /countdown only as a standalone token", () => {
+  assert.equal(hasCountdownCommand("/countdown 5 menit lagi angkat jemuran"), true);
+  assert.equal(hasCountdownCommand("in 2m standup /COUNTDOWN"), true);
+  assert.equal(hasCountdownCommand("besok jam 7 pagi olahraga"), false);
+  assert.equal(hasCountdownCommand("baca /countdowns nanti"), false);
+  assert.equal(hasCountdownCommand("a/countdown 5m"), false);
 });
 
 test("/countdown works regardless of position in the input", () => {
@@ -880,4 +889,151 @@ test("no offset/time links at the anchor instant and flags it", () => {
 
   assert.equal(r.scheduledAt, "2026-05-22T07:00:00.000Z"); // the anchor itself
   assert.ok(r.issues.some((i) => i.code === "missing_time"));
+});
+
+// --- A word that only introduces the clock time leaves the title with it ---
+// `call mom at 7pm` used to save the title "call mom at".
+
+test("`at` before a clock time leaves the title", () => {
+  const cases = [
+    ["call mom at 7pm", "call mom", "2026-05-22T12:00:00.000Z"],
+    ["call mom tomorrow at 7pm", "call mom", "2026-05-23T12:00:00.000Z"],
+    ["at 7pm call mom", "call mom", "2026-05-22T12:00:00.000Z"],
+    ["dinner at 19:00", "dinner", "2026-05-22T12:00:00.000Z"],
+    ["call mom @7pm", "call mom", "2026-05-22T12:00:00.000Z"],
+  ];
+  for (const [input, title, scheduledAt] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.title, title, input);
+    assert.equal(result.draft.scheduledAt, scheduledAt, input);
+  }
+});
+
+test("Indonesian `pada` / `pukul` before a clock time leave the title", () => {
+  const cases = [
+    ["telpon mama pada jam 7 malam", "telpon mama"],
+    ["telpon mama pada pukul 7 malam", "telpon mama"],
+    ["rapat pukul 19:00", "rapat"],
+  ];
+  for (const [input, title] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.title, title, input);
+    assert.equal(result.draft.scheduledAt, "2026-05-22T12:00:00.000Z", input);
+  }
+});
+
+test("only the connector directly before the time is taken", () => {
+  const result = parseReminderWithNow("look at the report at 9am", options);
+  assert.equal(result.draft.title, "look at the report");
+
+  // `at` inside a word is not a connector.
+  assert.equal(parseReminderWithNow("chat 7pm", options).draft.title, "chat");
+});
+
+test("/link drops `at` before an absolute time too", () => {
+  const r = parseAnchorLink("dinner at 8pm", anchorOpts);
+
+  assert.equal(r.title, "dinner");
+  assert.equal(r.scheduledAt, "2026-05-22T13:00:00.000Z");
+});
+
+// --- Durations in more than one piece ---
+// `1h30m` matched nothing, and `in 1h 30m` scheduled an hour out with "30m"
+// left in the title. Now = 18:00Z, so 1h30m lands at 19:30Z.
+
+test("a duration in several pieces adds them up", () => {
+  const cases = [
+    "in 1h30m stretch",
+    "in 1h 30m stretch",
+    "in 1 hour 30 minutes stretch",
+    "in 1 hour and 30 minutes stretch",
+    "1 jam 30 menit lagi stretch",
+    "1 jam dan 30 menit lagi stretch",
+    "in one hour thirty minutes stretch",
+  ];
+  for (const input of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, "2026-05-21T19:30:00.000Z", input);
+    assert.equal(result.draft.title, "stretch", input);
+  }
+});
+
+test("a later piece must use a smaller unit, or the duration ends", () => {
+  // `30m 2 days` is not a duration of 2 days and 30 minutes.
+  const result = parseReminderWithNow("in 30m 2 days notice", options);
+  assert.equal(result.draft.scheduledAt, "2026-05-21T18:30:00.000Z");
+  assert.equal(result.draft.title, "2 days notice");
+});
+
+test("a unit that starts a word is still not a unit", () => {
+  const result = parseReminderWithNow("run 5 miles in 30m", options);
+  assert.equal(result.draft.title, "run 5 miles");
+  assert.equal(result.draft.scheduledAt, "2026-05-21T18:30:00.000Z");
+});
+
+test("/link reads a duration in several pieces", () => {
+  const before = parseAnchorLink("pack bags 1h30m before", anchorOpts);
+  assert.equal(before.scheduledAt, "2026-05-22T05:30:00.000Z"); // 14:00 - 1h30m
+  assert.equal(before.title, "pack bags");
+  assert.deepEqual(before.issues, []);
+
+  const after = parseAnchorLink("check in to hotel 2 jam 30 menit after", anchorOpts);
+  assert.equal(after.scheduledAt, "2026-05-22T09:30:00.000Z"); // 14:00 + 2h30m
+  assert.equal(after.kind, "offset");
+  assert.equal(after.title, "check in to hotel");
+});
+
+test("`jam` as the hours unit is not read as a clock time", () => {
+  // `jam 30` here is part of `2 jam 30 menit`, not 30 o'clock.
+  const r = parseAnchorLink("siapkan 2 jam 30 menit sebelum", anchorOpts);
+  assert.equal(r.kind, "offset");
+  assert.equal(r.scheduledAt, "2026-05-22T04:30:00.000Z"); // 14:00 - 2h30m
+  assert.equal(r.title, "siapkan");
+
+  // A clock `jam` is untouched.
+  assert.equal(
+    parseReminderWithNow("tanggal 17 jam 8 rapat", options).draft.title,
+    "rapat",
+  );
+});
+
+test("a duration can have a decimal part, written with a dot or a comma", () => {
+  // `1.5 jam lagi` used to read as `5 jam` and schedule five hours out.
+  for (const input of ["1.5 jam lagi rapat", "1,5 jam lagi rapat", "in 1.5 hours rapat"]) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, "2026-05-21T19:30:00.000Z", input);
+    assert.equal(result.draft.title, "rapat", input);
+  }
+
+  // Half a day is an exact instant, not a day count for a clock time.
+  const days = parseReminderWithNow("in 2.5 days rapat", options);
+  assert.equal(days.draft.scheduledAt, "2026-05-24T06:00:00.000Z");
+
+  // A comma that separates words is not a decimal point.
+  assert.equal(parseReminderWithNow("beli 2, 3 jam lagi", options).draft.title, "beli 2");
+});
+
+// --- Dotted clock times (`jam 7.30`) ---
+// `jam 7.30` fired at 07:00, `7.30pm` at 18:00 ("30pm"), and `besok 7.30 malam`
+// two days out at 06:00 ("30 malam").
+
+test("a dot separates hours from minutes where the number is marked as a time", () => {
+  const cases = [
+    ["besok jam 7.30 rapat", "2026-05-23T00:30:00.000Z"],
+    ["jam 19.00 rapat", "2026-05-22T12:00:00.000Z"],
+    ["besok 7.30 malam rapat", "2026-05-23T12:30:00.000Z"],
+    ["rapat 7.30pm", "2026-05-22T12:30:00.000Z"],
+    ["besok pukul 19.30 rapat", "2026-05-23T12:30:00.000Z"],
+  ];
+  for (const [input, scheduledAt] of cases) {
+    const result = parseReminderWithNow(input, options);
+    assert.equal(result.draft.scheduledAt, scheduledAt, input);
+    assert.equal(result.draft.title, "rapat", input);
+  }
+});
+
+test("a bare dotted number is not a time", () => {
+  const result = parseReminderWithNow("versi 2.10 rilis besok jam 9", options);
+  assert.equal(result.draft.title, "versi 2.10 rilis");
+  assert.equal(result.draft.scheduledAt, "2026-05-23T02:00:00.000Z");
 });

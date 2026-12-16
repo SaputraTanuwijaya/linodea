@@ -5,6 +5,7 @@ import type { MouseEvent } from "react";
 import type { Strings } from "@/shared/i18n";
 import { isTauriRuntime } from "@/shared/lib";
 
+import { aiErrorText } from "../model/errors";
 import { AI_PROVIDERS } from "../model/providers";
 import type { AiAssistController, AiProviderId } from "../model/types";
 
@@ -22,6 +23,11 @@ export function AiAssistSection({
   const [connectionOpen, setConnectionOpen] = useState(!state.status.configured);
   const [guideOpen, setGuideOpen] = useState(!state.status.configured);
   const attemptedRefresh = useRef(false);
+  const { refreshStatus } = controller;
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
 
   useEffect(() => {
     if (
@@ -279,23 +285,4 @@ export function AiAssistSection({
       </p>
     </div>
   );
-}
-
-export function aiErrorText(strings: Strings, code: string): string {
-  switch (code) {
-    case "invalid_key":
-      return strings.ai.errors.invalidKey;
-    case "quota_exceeded":
-      return strings.ai.errors.quota;
-    case "timeout":
-      return strings.ai.errors.timeout;
-    case "network":
-      return strings.ai.errors.network;
-    case "unsupported_model":
-      return strings.ai.errors.model;
-    case "unavailable":
-      return strings.ai.unavailable;
-    default:
-      return strings.ai.errors.generic;
-  }
 }

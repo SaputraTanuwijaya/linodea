@@ -59,8 +59,8 @@ import {
   isActionable,
   listReminderNodes,
   moveReminderNode,
+  showCountdownTimer,
 } from "@/entities/reminder";
-import { FEEDBACK_FORM_URL } from "@/shared/config";
 import type { Strings } from "@/shared/i18n";
 import {
   formatDateTime,
@@ -139,9 +139,6 @@ export function CapturePage({
   const [anchors, setAnchors] = useState<ReminderNode[]>([]);
   const [anchorIndex, setAnchorIndex] = useState(0);
   const [linkAnchor, setLinkAnchor] = useState<ReminderNode | null>(null);
-
-  const internalRef = useRef<HTMLInputElement>(null);
-  const ref = inputRef ?? internalRef;
 
   const slash = useSlashCommands(input, caret, strings);
 
@@ -244,6 +241,19 @@ export function CapturePage({
     if (shouldHideAfterSave) isLeavingCapture.current = false;
   }, [shouldHideAfterSave]);
 
+  function clearInput() {
+    setInput("");
+    setCaret(0);
+  }
+
+  /** Drop any AI request in flight and its result, so a stale answer can't land. */
+  function cancelAi() {
+    aiRequestId.current += 1;
+    setAiPreview(null);
+    setAiMessage(null);
+    setIsAiResolving(false);
+  }
+
   function syncCaret(el: HTMLInputElement) {
     setCaret(el.selectionStart ?? el.value.length);
   }
@@ -253,10 +263,7 @@ export function CapturePage({
     setInput(next);
     syncCaret(event.currentTarget);
     if (anchorPicking) setAnchorIndex(0);
-    aiRequestId.current += 1;
-    setAiPreview(null);
-    setAiMessage(null);
-    setIsAiResolving(false);
+    cancelAi();
   }
 
   function handleSelect(event: SyntheticEvent<HTMLInputElement>) {
@@ -267,7 +274,7 @@ export function CapturePage({
     setInput(result.value);
     setCaret(result.caret);
     window.requestAnimationFrame(() => {
-      const el = ref.current;
+      const el = inputRef.current;
       if (!el) return;
       el.focus();
       el.setSelectionRange(result.caret, result.caret);
@@ -295,15 +302,11 @@ export function CapturePage({
   }
 
   /** `/feedback` opens the external feedback form and clears the command text,
-   *  staying in the capture bar (unlike the nav commands). No-op beyond the
-   *  clear when the URL isn't configured yet, so it never opens a dead page. */
+   *  staying in the capture bar (unlike the nav commands). */
   function openFeedback() {
-    setInput("");
-    setCaret(0);
-    focusInput(ref.current);
-    if (FEEDBACK_FORM_URL && isTauriRuntime()) {
-      void openFeedbackForm();
-    }
+    clearInput();
+    focusInput(inputRef.current);
+    if (isTauriRuntime()) void openFeedbackForm();
   }
 
   /** Leave the capture bar for another popup mode via a slash command. Suppress
@@ -312,16 +315,14 @@ export function CapturePage({
   function leaveCaptureFor(enterCommand: string) {
     if (!isTauriRuntime()) return;
     isLeavingCapture.current = true;
-    setInput("");
-    setCaret(0);
+    clearInput();
     void invoke(enterCommand).catch(() => {
       isLeavingCapture.current = false;
     });
   }
 
   async function enterAnchorMode() {
-    setInput("");
-    setCaret(0);
+    clearInput();
     setAnchorIndex(0);
     setLinkAnchor(null);
     let list: ReminderNode[] = [];
@@ -334,28 +335,18 @@ export function CapturePage({
     }
     setAnchors(list);
     setAnchorPicking(true);
-    focusInput(ref.current);
+    focusInput(inputRef.current);
   }
 
-  function bindAnchor(anchor: ReminderNode) {
+  /** Leave the anchor picker with `anchor` bound — or with none, which exits
+   *  the link flow entirely (Esc / chip ✕) back to a normal capture. */
+  function endAnchorPick(anchor: ReminderNode | null) {
     setLinkAnchor(anchor);
     setAnchorPicking(false);
     setAnchors([]);
     setAnchorIndex(0);
-    setInput("");
-    setCaret(0);
-    focusInput(ref.current);
-  }
-
-  /** Exit the link flow entirely (Esc / chip ✕), back to a normal capture. */
-  function cancelLink() {
-    setLinkAnchor(null);
-    setAnchorPicking(false);
-    setAnchors([]);
-    setAnchorIndex(0);
-    setInput("");
-    setCaret(0);
-    focusInput(ref.current);
+    clearInput();
+    focusInput(inputRef.current);
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -374,12 +365,12 @@ export function CapturePage({
       if (event.key === "Enter") {
         event.preventDefault();
         const anchor = filteredAnchors[clampedAnchorIndex];
-        if (anchor) bindAnchor(anchor);
+        if (anchor) endAnchorPick(anchor);
         return;
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        cancelLink();
+        endAnchorPick(null);
         return;
       }
       return; // let other keys type into the filter
@@ -414,16 +405,13 @@ export function CapturePage({
     if (event.key !== "Escape") return;
     event.preventDefault();
     if (isAiResolving || aiPreview || aiMessage) {
-      aiRequestId.current += 1;
-      setIsAiResolving(false);
-      setAiPreview(null);
-      setAiMessage(null);
-      focusInput(ref.current);
+      cancelAi();
+      focusInput(inputRef.current);
       return;
     }
     // Phase 3: Esc drops the link first; otherwise dismiss the window.
     if (linkAnchor) {
-      cancelLink();
+      endAnchorPick(null);
       return;
     }
     setInput("");
@@ -479,7 +467,7 @@ export function CapturePage({
     } finally {
       if (requestId === aiRequestId.current) {
         setIsAiResolving(false);
-        focusInput(ref.current);
+        focusInput(inputRef.current);
       }
     }
   }
@@ -494,7 +482,7 @@ export function CapturePage({
 
     if (!canSave) {
       if (input.trim()) playUiSound("captureError");
-      focusInput(ref.current);
+      focusInput(inputRef.current);
       return;
     }
     if (!isTauriRuntime()) return;
@@ -515,12 +503,11 @@ export function CapturePage({
           parentId: linkAnchor.id,
           updatedAt: new Date().toISOString(),
         });
-        setInput("");
-        setCaret(0);
+        clearInput();
         setLinkAnchor(null);
         onSaved();
         if (shouldHideAfterSave) await hideMainWindow();
-        else focusInput(ref.current);
+        else focusInput(inputRef.current);
         return;
       }
 
@@ -531,16 +518,10 @@ export function CapturePage({
       // `/countdown` reminders get an on-screen countdown timer. Display-only:
       // the scheduler still fires the alert at the exact instant.
       if (activeParseResult.countdown && activeParseResult.draft.scheduledAt) {
-        void invoke("show_timer", {
-          payload: {
-            title: reminder.title,
-            targetMs: Date.parse(activeParseResult.draft.scheduledAt),
-          },
-        }).catch(() => undefined);
+        showCountdownTimer(reminder.title, Date.parse(activeParseResult.draft.scheduledAt));
       }
 
-      setInput("");
-      setCaret(0);
+      clearInput();
       setAiPreview(null);
       setAiMessage(null);
       // onSaved triggers the scheduler to fire anything immediately due and
@@ -550,7 +531,7 @@ export function CapturePage({
       if (shouldHideAfterSave) {
         await hideMainWindow();
       } else {
-        focusInput(ref.current);
+        focusInput(inputRef.current);
       }
     } catch {
       // Silent.
@@ -580,7 +561,7 @@ export function CapturePage({
               <button
                 aria-label={strings.link.chipClear}
                 className="flex-none text-[var(--lin-text-mute)] transition hover:text-[var(--lin-text)]"
-                onClick={cancelLink}
+                onClick={() => endAnchorPick(null)}
                 tabIndex={-1}
                 type="button"
               >
@@ -594,7 +575,7 @@ export function CapturePage({
         ) : null}
 
         <HighlightedInput
-          inputRef={ref}
+          inputRef={inputRef}
           onChange={handleChange}
           onKeyDown={handleInputKeyDown}
           onSelect={handleSelect}
@@ -659,7 +640,7 @@ export function CapturePage({
                   key={anchor.id}
                   onMouseDown={(event) => {
                     event.preventDefault();
-                    bindAnchor(anchor);
+                    endAnchorPick(anchor);
                   }}
                   role="option"
                   type="button"
@@ -725,5 +706,5 @@ function errorCode(error: unknown): string {
   ) {
     return (error as AiCommandError).code;
   }
-  return "provider_error";
+  return "internal";
 }

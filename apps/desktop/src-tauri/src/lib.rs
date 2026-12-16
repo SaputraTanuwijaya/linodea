@@ -139,40 +139,26 @@ async fn normalize_reminder_with_ai(
     state.ai.normalize(request).await
 }
 
+impl AppState {
+    /// The reminder store, locked for the duration of one command.
+    fn store(&self) -> Result<std::sync::MutexGuard<'_, ReminderStore>, String> {
+        self.reminders
+            .lock()
+            .map_err(|_| "Reminder store lock was poisoned.".to_string())
+    }
+}
+
 #[tauri::command]
 fn create_reminder_node(
     state: tauri::State<'_, AppState>,
     reminder: ReminderNode,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.create_reminder(reminder)
+    state.store()?.create_reminder(reminder)
 }
 
 #[tauri::command]
 fn list_reminder_nodes(state: tauri::State<'_, AppState>) -> Result<Vec<ReminderNode>, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.list_reminders()
-}
-
-#[tauri::command]
-fn list_due_reminder_nodes(
-    state: tauri::State<'_, AppState>,
-    now: String,
-) -> Result<Vec<ReminderNode>, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.list_due_reminders(&now)
+    state.store()?.list_reminders()
 }
 
 #[tauri::command]
@@ -180,12 +166,7 @@ fn update_reminder_node_status(
     state: tauri::State<'_, AppState>,
     patch: ReminderStatusPatch,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.update_reminder_status(patch)
+    state.store()?.update_reminder_status(patch)
 }
 
 #[tauri::command]
@@ -193,12 +174,7 @@ fn update_reminder_node(
     state: tauri::State<'_, AppState>,
     patch: ReminderEditPatch,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.update_reminder(patch)
+    state.store()?.update_reminder(patch)
 }
 
 #[tauri::command]
@@ -206,22 +182,12 @@ fn move_reminder_node(
     state: tauri::State<'_, AppState>,
     patch: MovePatch,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.move_reminder(patch)
+    state.store()?.move_reminder(patch)
 }
 
 #[tauri::command]
 fn list_reminder_chains(state: tauri::State<'_, AppState>) -> Result<Vec<ChainNode>, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.list_reminder_chains()
+    state.store()?.list_reminder_chains()
 }
 
 #[tauri::command]
@@ -229,22 +195,12 @@ fn set_reminder_node_tags(
     state: tauri::State<'_, AppState>,
     patch: ReminderTagsPatch,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.set_reminder_tags(patch)
+    state.store()?.set_reminder_tags(patch)
 }
 
 #[tauri::command]
 fn delete_reminder_node(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.delete_reminder(&id)
+    state.store()?.delete_reminder(&id)
 }
 
 #[tauri::command]
@@ -252,24 +208,14 @@ fn advance_reminder_recurrence(
     state: tauri::State<'_, AppState>,
     patch: AdvanceRecurrencePatch,
 ) -> Result<ReminderNode, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.advance_reminder_recurrence(patch)
+    state.store()?.advance_reminder_recurrence(patch)
 }
 
 #[tauri::command]
 fn get_reminder_fire_records(
     state: tauri::State<'_, AppState>,
 ) -> Result<HashMap<String, FireRecord>, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.get_fire_records()
+    state.store()?.get_fire_records()
 }
 
 #[tauri::command]
@@ -278,12 +224,7 @@ fn set_reminder_fire_record(
     reminder_id: String,
     record: FireRecord,
 ) -> Result<(), String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.set_fire_record(reminder_id, record)
+    state.store()?.set_fire_record(reminder_id, record)
 }
 
 #[tauri::command]
@@ -291,37 +232,7 @@ fn clear_reminder_fire_record(
     state: tauri::State<'_, AppState>,
     reminder_id: String,
 ) -> Result<(), String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.clear_fire_record(&reminder_id)
-}
-
-#[tauri::command]
-fn get_local_database_path(state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    Ok(store.database_path().to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-fn get_local_schema_version(state: tauri::State<'_, AppState>) -> Result<i64, String> {
-    let store = state
-        .reminders
-        .lock()
-        .map_err(|_| "Reminder store lock was poisoned.".to_string())?;
-
-    store.schema_version()
-}
-
-#[tauri::command]
-fn show_main_window(app: tauri::AppHandle) -> Result<(), String> {
-    desktop::show_main_window(&app).map_err(|error| error.to_string())
+    state.store()?.clear_fire_record(&reminder_id)
 }
 
 #[tauri::command]
@@ -387,7 +298,7 @@ fn show_timer(app: tauri::AppHandle, payload: desktop::TimerPayload) -> Result<(
 
 #[tauri::command]
 fn dismiss_timer(app: tauri::AppHandle) -> Result<(), String> {
-    desktop::hide_timer(&app).map_err(|error| error.to_string())
+    desktop::dismiss_timer(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -437,7 +348,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            let store = ReminderStore::open(&app.handle()).map_err(std::io::Error::other)?;
+            let store = ReminderStore::open(app.handle()).map_err(std::io::Error::other)?;
             let reminders = Arc::new(Mutex::new(store));
             app.manage(AppState {
                 reminders: Arc::clone(&reminders),
@@ -451,6 +362,13 @@ pub fn run() {
                     reminders,
                 ),
             });
+            // The windows are `"create": false` in tauri.conf.json and built here,
+            // after `manage`. Tauri builds config windows *before* setup(), and a
+            // bundled page loads fast enough to invoke a command in that gap and
+            // get "state not managed" back instead of an answer.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
             desktop::setup_desktop_integration(app)?;
             shortcut::setup_global_shortcut(app)?;
 
@@ -480,7 +398,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             create_reminder_node,
             list_reminder_nodes,
-            list_due_reminder_nodes,
             update_reminder_node_status,
             update_reminder_node,
             move_reminder_node,
@@ -491,14 +408,11 @@ pub fn run() {
             get_reminder_fire_records,
             set_reminder_fire_record,
             clear_reminder_fire_record,
-            get_local_database_path,
-            get_local_schema_version,
             get_ai_assist_status,
             save_and_test_ai_api_key,
             delete_ai_api_key,
             list_ai_models,
             normalize_reminder_with_ai,
-            show_main_window,
             hide_main_window,
             enter_capture_mode,
             enter_list_mode,

@@ -4,8 +4,8 @@
  * Reads the assembled forest from `list_reminder_chains` (Rust owns ordering +
  * integrity). Roots are bucketed under tag section headers. Within a section a
  * small lane layout draws the connectors: roots share one vertical trunk, each
- * child hooks off its parent with a curved elbow (git's color + consistency,
- * YouTube's shape). Done / cancelled nodes are dimmed but kept, so the tree
+ * child hooks off its parent with a curved elbow. Done / cancelled nodes are
+ * dimmed but kept, so the tree
  * never loses its shape.
  *
  * **Grouping key is `tags[0]`, not the whole tag list.** A reminder can carry up
@@ -28,13 +28,14 @@ import {
   collectTagsInUse,
   deleteReminderNode,
   groupChainsByTag,
+  isCountdown,
   listReminderChains,
   primaryTag,
   setReminderTags,
 } from "@/entities/reminder";
 import { tagColor } from "@/shared/config";
 import type { Strings } from "@/shared/i18n";
-import { formatDateTime, isTauriRuntime } from "@/shared/lib";
+import { formatDateTime, isTauriRuntime, useDismiss } from "@/shared/lib";
 import {
   MAX_TAGS_PER_REMINDER,
   normalizeTag,
@@ -168,24 +169,7 @@ export function ChainPage({
     void refresh();
   }, [refresh, refreshKey]);
 
-  // Close the tag menu on outside click / Escape.
-  useEffect(() => {
-    if (!tagMenu) return;
-    function onMouseDown(event: globalThis.MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setTagMenu(null);
-      }
-    }
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape") setTagMenu(null);
-    }
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [tagMenu]);
+  useDismiss(menuRef, tagMenu !== null, () => setTagMenu(null));
 
   /** Every tag in use, for the popover's quick-pick list. */
   const tagsInUse = useMemo(() => collectTagsInUse(chains), [chains]);
@@ -418,9 +402,6 @@ function TagChains({
         </svg>
         {rows.map((row) => {
           const isDone = row.node.status === "done" || row.node.status === "cancelled";
-          const meta = row.node.recurrence
-            ? `${formatDateTime(row.node.snoozedUntil ?? row.node.scheduledAt)} · ↻ ${strings.recurrence.describe(row.node.recurrence)}`
-            : formatDateTime(row.node.snoozedUntil ?? row.node.scheduledAt);
           return (
             <div
               className="relative flex items-center"
@@ -460,7 +441,18 @@ function TagChains({
                 </span>
               ))}
               <span className="ml-3 flex-1 whitespace-nowrap text-right text-xs text-[var(--lin-text-dim)]">
-                {meta}
+                {isCountdown(row.node) ? (
+                  <>
+                    <span className="font-medium text-[var(--lin-text)]">
+                      {strings.timer.caption}
+                    </span>
+                    {" · "}
+                  </>
+                ) : null}
+                {formatDateTime(row.node.snoozedUntil ?? row.node.scheduledAt)}
+                {row.node.recurrence
+                  ? ` · ↻ ${strings.recurrence.describe(row.node.recurrence)}`
+                  : null}
               </span>
             </div>
           );

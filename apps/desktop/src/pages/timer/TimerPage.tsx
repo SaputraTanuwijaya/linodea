@@ -8,7 +8,9 @@
  *
  * It is purely a display: the reminder scheduler still owns firing the alert at
  * the exact instant. At zero the window just hides itself; `✕` dismisses early
- * (the reminder still fires). A new `/countdown` replaces the shown timer.
+ * (the reminder still fires). A new `/countdown` replaces the shown timer. Any
+ * alert hides this window while it is up; Rust shows it again afterwards if the
+ * countdown still has time left, and this page's state survives the hide.
  *
  * A progress bar under the digits shows elapsed-vs-remaining at a glance, since
  * a number alone doesn't say whether 5 minutes is nearly-done or barely-started.
@@ -19,11 +21,11 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useState } from "react";
 
 import { getStoredLanguage } from "@/features/language";
 import { stringsFor } from "@/shared/i18n";
+import { useTauriEvent } from "@/shared/lib";
 
 const TIMER_EVENT = "linodea:timer";
 
@@ -40,22 +42,11 @@ export function TimerPage() {
   const strings = useMemo(() => stringsFor(getStoredLanguage()), []);
 
   // Receive new countdowns. A fresh one replaces whatever is showing.
-  useEffect(() => {
-    let mounted = true;
-    let unlisten: UnlistenFn | undefined;
-    void listen<TimerPayload>(TIMER_EVENT, (event) => {
-      setTimer(event.payload);
-      setNow(Date.now());
-      setStartedAt(Date.now());
-    }).then((fn) => {
-      if (mounted) unlisten = fn;
-      else fn();
-    });
-    return () => {
-      mounted = false;
-      unlisten?.();
-    };
-  }, []);
+  useTauriEvent<TimerPayload>(TIMER_EVENT, (payload) => {
+    setTimer(payload);
+    setNow(Date.now());
+    setStartedAt(Date.now());
+  });
 
   // Tick once a second while a timer is active.
   useEffect(() => {

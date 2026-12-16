@@ -6,12 +6,10 @@
  * row immediately).
  *
  * Per-row lifecycle actions: Done, Snooze (presets), Edit (inline re-parse of
- * the raw text through the same parser as capture), Delete. After any mutation
+ * the raw text through the same parser as capture; the time only moves when
+ * the time words change), Delete. After any mutation
  * it refetches and calls `onMutate` so App can re-sync the notification
  * scheduler (fire times may have changed).
- *
- * Stop-gap surface — the lifecycle *commands* are permanent, but this list UI
- * is replaced by the linked-list chain view in Phase 2.
  */
 
 import { parseReminder } from "@linodea/parser";
@@ -21,8 +19,11 @@ import {
   byScheduledAt,
   clearReminderFireRecord,
   deleteReminderNode,
+  editKeepsTiming,
   isActionable,
+  isCountdown,
   listReminderNodes,
+  showCountdownTimer,
   updateReminderNode,
   updateReminderNodeStatus,
 } from "@/entities/reminder";
@@ -140,9 +141,36 @@ export function ListPage({
   }
 
   function handleSaveEdit(reminder: ReminderNode) {
-    const parsed = parseReminder(editText, { preferredLanguage: language });
+    const now = new Date();
+    const parsed = parseReminder(editText, { now, preferredLanguage: language });
     if (!parsed.draft.scheduledAt) return;
     const scheduledAt = parsed.draft.scheduledAt;
+
+    // The time words are unchanged (a title fix, a tag), so the reminder keeps
+    // its time, repeat, snooze and fire record — re-parsing "1 hour" would
+    // otherwise move it to an hour from this save. A missed reminder is the
+    // exception: re-saving it is how it gets a fresh time.
+    if (
+      reminder.status !== "missed" &&
+      editKeepsTiming(reminder, editText, { now, preferredLanguage: language })
+    ) {
+      void runMutation(reminder.id, () =>
+        updateReminderNode({
+          id: reminder.id,
+          title: parsed.draft.title,
+          rawInput: parsed.rawInput,
+          scheduledAt: reminder.scheduledAt,
+          timezone: reminder.timezone,
+          type: parsed.draft.type,
+          tags: parsed.draft.tags,
+          checklist: parsed.draft.checklist,
+          recurrence: reminder.recurrence,
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      return;
+    }
+
     void runMutation(reminder.id, async () => {
       await updateReminderNode({
         id: reminder.id,
@@ -166,6 +194,12 @@ export function ListPage({
           status: "pending",
           updatedAt: new Date().toISOString(),
         });
+      }
+      // A countdown that got a new time restarts its on-screen timer, which
+      // would otherwise keep counting to the old one.
+      const targetMs = Date.parse(scheduledAt);
+      if (parsed.countdown && targetMs > Date.now()) {
+        showCountdownTimer(parsed.draft.title, targetMs);
       }
     });
   }
@@ -281,13 +315,11 @@ export function ListPage({
                   </p>
                   <p className="flex items-center gap-1.5 truncate text-xs text-[var(--lin-text-dim)]">
                     {reminder.status === "missed" ? (
-                      <span className="flex-none rounded bg-[var(--lin-danger-bg)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--lin-danger)]">
-                        {strings.list.missed}
-                      </span>
+                      <StatusLabel color="var(--lin-danger)" text={strings.list.missed} />
                     ) : isOverdue(reminder, now) ? (
-                      <span className="flex-none rounded bg-[var(--lin-warning-bg)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--lin-warning)]">
-                        {strings.list.overdue}
-                      </span>
+                      <StatusLabel color="var(--lin-warning)" text={strings.list.overdue} />
+                    ) : isCountdown(reminder) ? (
+                      <StatusLabel color="var(--lin-text)" text={strings.timer.caption} />
                     ) : null}
                     <span className="truncate">
                       {formatDateTime(reminder.snoozedUntil ?? reminder.scheduledAt)}
@@ -340,6 +372,23 @@ function isOverdue(reminder: ReminderNode, now: number): boolean {
   if (reminder.status === "missed") return false;
   const due = new Date(reminder.snoozedUntil ?? reminder.scheduledAt).getTime();
   return Number.isFinite(due) && due < now;
+}
+
+/**
+ * A state word leading the row's time: `Missed · 26 Sep, 08.00`. Missed and
+ * Overdue win over Countdown — once a countdown is late, lateness is the news.
+ */
+function StatusLabel({ color, text }: { color: string; text: string }) {
+  return (
+    <>
+      <span className="flex-none font-medium" style={{ color }}>
+        {text}
+      </span>
+      <span aria-hidden className="flex-none">
+        ·
+      </span>
+    </>
+  );
 }
 
 function RowButton({

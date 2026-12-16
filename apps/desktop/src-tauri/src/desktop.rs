@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -14,20 +15,24 @@ use tauri::{
 /// autostart prompt) — without it the window would show empty.
 static PENDING_CONFIRM: Mutex<Option<String>> = Mutex::new(None);
 
+/// When the shown countdown ends (epoch ms). Set by `show_timer`, cleared by
+/// `dismiss_timer` (its ✕, or reaching zero). An alert only *hides* the timer
+/// window and leaves this set, so `hide_alert` can bring back a countdown that
+/// still has time left.
+static TIMER_TARGET_MS: Mutex<Option<i64>> = Mutex::new(None);
+
 const MAIN_WINDOW_LABEL: &str = "main";
 const ALERT_WINDOW_LABEL: &str = "alert";
 const TIMER_WINDOW_LABEL: &str = "timer";
 const CONFIRM_WINDOW_LABEL: &str = "confirm";
 const NOTIFY_EVENT: &str = "linodea:notify";
 const TIMER_EVENT: &str = "linodea:timer";
-/// Carries the confirmation kind ("quit" | "autostart") to the confirm window.
+/// Carries the confirmation kind ("quit" | "autostart" | "autostartOff") to the
+/// confirm window.
 const CONFIRM_EVENT: &str = "linodea:confirm";
-// Grown from 360x120 in v0.1.2: the 30s dwell needs room for larger Snooze/Done
-// hit targets (they were reported as hard to click, and since S72 they are the
-// only path to completing a reminder).
 /// Alert window size per presence level (see `features/alerts`). Rust owns the
 /// window, so it owns these; everything rendered inside the card is set by the
-/// webview from the same presence value. "Subtle" is the pre-S84 size, which
+/// webview from the same presence value. "Subtle" is the original size, which
 /// early users reported as too small to actually remind them — hence a larger
 /// default and a level above it.
 const ALERT_SIZE_SUBTLE: (f64, f64) = (360.0, 140.0);
@@ -43,7 +48,6 @@ fn alert_size(presence: Option<&str>) -> (f64, f64) {
         _ => ALERT_SIZE_NORMAL,
     }
 }
-// 120 -> 136: the progress bar under the digits needs the extra row.
 const TIMER_SIZE: (f64, f64) = (220.0, 136.0);
 const CONFIRM_SIZE: (f64, f64) = (380.0, 200.0);
 /// Logical gap from the screen edges; the extra bottom slack clears the taskbar.
@@ -94,10 +98,6 @@ pub fn show_ai_settings_mode(app: &AppHandle) -> tauri::Result<()> {
     show_in_mode(app, SETTINGS_SIZE, MODE_AI_SETTINGS)
 }
 
-pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
-    show_capture_mode(app)
-}
-
 pub fn hide_main_window(app: &AppHandle) -> tauri::Result<()> {
     main_window(app)?.hide()
 }
@@ -122,10 +122,10 @@ pub struct AlertPayload {
 pub fn show_alert(app: &AppHandle, payload: AlertPayload) -> tauri::Result<()> {
     // Both windows pin to the same bottom-right anchor, and the timer hides
     // *itself* when its countdown hits zero — the same instant the alert fires.
-    // Whichever won that race decided whether the timer covered the alert, so
-    // the bug was intermittent (seen in S74, absent in S75, code unchanged).
+    // Whichever won that race decided whether the timer covered the alert.
     // Hiding it here makes the order explicit instead of raced. The timer is
-    // display-only, so an alert outranks it.
+    // display-only, so an alert outranks it — but only while the alert is up:
+    // `hide_alert` brings back a countdown that is still running.
     let _ = hide_timer(app);
 
     let window = alert_window(app)?;
@@ -140,8 +140,12 @@ pub fn show_alert(app: &AppHandle, payload: AlertPayload) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Hide the alert window once its queue has drained, and bring back the
+/// countdown it covered if that countdown is still running.
 pub fn hide_alert(app: &AppHandle) -> tauri::Result<()> {
-    alert_window(app)?.hide()
+    alert_window(app)?.hide()?;
+    restore_timer(app);
+    Ok(())
 }
 
 /// Data for the on-screen countdown timer window. The timer webview ticks the
@@ -163,14 +167,65 @@ pub fn show_timer(app: &AppHandle, payload: TimerPayload) -> tauri::Result<()> {
     // two numbers free to drift, which they did when the progress bar was added.
     let _ = window.set_size(LogicalSize::new(TIMER_SIZE.0, TIMER_SIZE.1));
     let _ = position_bottom_right(&window, TIMER_SIZE);
+    if let Ok(mut target) = TIMER_TARGET_MS.lock() {
+        *target = Some(payload.target_ms);
+    }
     let _ = app.emit_to(TIMER_WINDOW_LABEL, TIMER_EVENT, payload);
     window.show()?;
     raise_to_top(&window);
     Ok(())
 }
 
-pub fn hide_timer(app: &AppHandle) -> tauri::Result<()> {
+/// Hide the timer window for now (an alert needs the spot). The countdown is
+/// remembered; `restore_timer` can show it again.
+fn hide_timer(app: &AppHandle) -> tauri::Result<()> {
     timer_window(app)?.hide()
+}
+
+/// End the countdown display: its ✕, or reaching zero. Unlike `hide_timer`,
+/// nothing brings it back afterwards.
+pub fn dismiss_timer(app: &AppHandle) -> tauri::Result<()> {
+    if let Ok(mut target) = TIMER_TARGET_MS.lock() {
+        *target = None;
+    }
+    hide_timer(app)
+}
+
+/// Show the countdown again after an alert hid it, if it still has time left.
+/// One that ran out while hidden is forgotten instead — its own alert has
+/// already fired. The timer webview kept its state while hidden and re-renders
+/// the remaining time on its next tick.
+fn restore_timer(app: &AppHandle) {
+    let running = match TIMER_TARGET_MS.lock() {
+        Ok(mut target) => {
+            let running = countdown_running(*target, now_ms());
+            if !running {
+                *target = None;
+            }
+            running
+        }
+        Err(_) => false,
+    };
+    if !running {
+        return;
+    }
+    if let Ok(window) = timer_window(app) {
+        let _ = window.show();
+        raise_to_top(&window);
+    }
+}
+
+/// Whether a countdown ending at `target_ms` still has time left at `now_ms`.
+fn countdown_running(target_ms: Option<i64>, now_ms: i64) -> bool {
+    target_ms.is_some_and(|target| target > now_ms)
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// Which decision the confirm window is asking about. The webview renders the
@@ -178,8 +233,8 @@ pub fn hide_timer(app: &AppHandle) -> tauri::Result<()> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfirmPayload {
-    /// "quit" | "autostart" | "autostartOff" | "update". Passed through
-    /// unchanged — new kinds are frontend-only (copy + result handling).
+    /// "quit" | "autostart" | "autostartOff". Passed through unchanged — new
+    /// kinds are frontend-only (copy + result handling).
     pub kind: String,
 }
 
@@ -221,11 +276,10 @@ fn boot_prompt_marker_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// Whether the first-run launch-on-boot prompt has already been answered.
-/// Persisted as a marker file, decided in Rust at startup. This deliberately
-/// replaces the old localStorage flag + hidden-window `setTimeout`: WebView2
-/// throttles/suspends timers in the hidden main window (the same reason the
-/// scheduler needs its 15s backstop), so the prompt fired unreliably. Rust
-/// setup runs unthrottled, so the trigger is now deterministic.
+/// Persisted as a marker file and decided in Rust at startup, not from a timer
+/// in the webview: WebView2 throttles timers in the hidden main window (the
+/// same reason the scheduler needs its 15s backstop), while Rust setup runs
+/// unthrottled.
 pub fn is_boot_prompt_answered(app: &AppHandle) -> bool {
     boot_prompt_marker_path(app)
         .map(|path| marker_answered(&path))
@@ -446,8 +500,8 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 #[cfg(test)]
 mod tests {
     use super::{
-        alert_size, marker_answered, startup_action, write_marker, StartupAction,
-        ALERT_SIZE_INSISTENT, ALERT_SIZE_NORMAL, ALERT_SIZE_SUBTLE,
+        alert_size, countdown_running, marker_answered, startup_action, write_marker,
+        StartupAction, ALERT_SIZE_INSISTENT, ALERT_SIZE_NORMAL, ALERT_SIZE_SUBTLE,
     };
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -473,6 +527,18 @@ mod tests {
         assert!(ALERT_SIZE_NORMAL.1 > ALERT_SIZE_SUBTLE.1);
         assert!(ALERT_SIZE_INSISTENT.0 > ALERT_SIZE_NORMAL.0);
         assert!(ALERT_SIZE_INSISTENT.1 > ALERT_SIZE_NORMAL.1);
+    }
+
+    #[test]
+    fn a_countdown_comes_back_after_an_alert_only_while_it_has_time_left() {
+        let now = 1_000_000;
+        // An alert covered a countdown that is still going: show it again.
+        assert!(countdown_running(Some(now + 5 * 60_000), now));
+        // It ran out while the alert was up (its own alert, usually): stay hidden.
+        assert!(!countdown_running(Some(now), now));
+        assert!(!countdown_running(Some(now - 1), now));
+        // Dismissed with ✕, or never started: nothing to bring back.
+        assert!(!countdown_running(None, now));
     }
 
     #[test]

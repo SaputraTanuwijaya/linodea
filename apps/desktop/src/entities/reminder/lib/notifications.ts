@@ -1,20 +1,16 @@
 /**
- * Reminder notification polling loop.
+ * One scheduler pass: decides what fires now, what is missed, and when the
+ * next fire is due.
  *
  * Lives in the reminder entity because it composes reminder lifecycle
- * (fire dispatch + missed/recurrence transitions) with notification dispatch.
- * A due reminder is NOT auto-completed — see the T-due branch. It reads two feature
- * configs (prealerts, language) but does not import from features/ —
- * instead it pulls from the underlying registries and storage helpers in
- * shared/i18n and feature model files. (Both directions are valid: this
- * file is one layer up, so importing from `features/*` is allowed.)
+ * (fire dispatch + missed/recurrence transitions) with alert dispatch. A due
+ * reminder is NOT auto-completed — see the T-due branch. It reads the prealert
+ * and alert-presence settings straight from storage, since it runs outside
+ * React.
  *
  * Dedupe is stored in SQLite (the `reminder_fire_state` table), keyed
- * per-reminder, per-stage. It lived in WebView2 localStorage until S64 — moved
- * so a cleared webview cache can't lose dedupe and re-fire historically-due
- * prealerts. Any records left in the old localStorage keys are migrated into
- * SQLite once, on the first pass of a session (`migrateLocalFireStoreOnce`),
- * which also absorbs the even older v1 store (array of "fired due" ids).
+ * per-reminder, per-stage, so a cleared webview cache can't lose it and re-fire
+ * historically-due prealerts.
  */
 
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
@@ -56,9 +52,6 @@ function showAlert(payload: AlertPayload): void {
   }).catch(() => undefined);
 }
 
-// Legacy localStorage keys, kept only for the one-time migration into SQLite.
-const FIRES_STORAGE_KEY = "linodea.notifiedFires.v2";
-const LEGACY_DUE_IDS_KEY = "linodea.notifiedDueReminderIds.v1";
 const MS_PER_MINUTE = 60_000;
 /**
  * Boundary between a *late-fire* and a *missed* reminder — the OS-sleep / app-off
@@ -67,10 +60,10 @@ const MS_PER_MINUTE = 60_000;
  * While the app runs, the precise timer / 15s backstop fires within ~15s of due,
  * so being overdue at all means we weren't watching when it came due (the app
  * was quit, or the machine was asleep so timers didn't tick). Two bands:
- *   - overdue by ≤ this window → *late-fire*: pop the alert now and auto-done as
- *     usual. The user just came back (relaunch / wake), so a slightly-late alert
- *     is still useful, not a silent completion. 15s ≪ this window, so a running
- *     app's on-time fires are never near the boundary.
+ *   - overdue by ≤ this window → *late-fire*: pop the alert now. The user just
+ *     came back (relaunch / wake), so a slightly-late alert is still useful.
+ *     15s ≪ this window, so a running app's on-time fires are never near the
+ *     boundary.
  *   - overdue by > this window → `missed`: too stale to ambush the user with a
  *     surprise alert, so surface it (persistent, in the list) instead of firing.
  *
@@ -78,6 +71,15 @@ const MS_PER_MINUTE = 60_000;
  * minutes' worth of reminders late-fire; everything older is quietly `missed`.
  */
 const LATE_FIRE_WINDOW_MS = 5 * MS_PER_MINUTE;
+
+/**
+ * How long after a reminder was set its first prealert may fire. A heads-up
+ * within a minute of setting the reminder tells the user nothing they don't
+ * already know. The minute also covers the parser rounding a relative time to
+ * the nearest minute: `in 30m coffee break` typed at 12:00:40 is due at 12:31,
+ * so its 30-minute prealert fell at 12:01, twenty seconds after saving.
+ */
+const PREALERT_MIN_NOTICE_MS = MS_PER_MINUTE;
 
 export type NotificationPermissionState = "unknown" | "granted" | "denied";
 
@@ -91,7 +93,6 @@ export interface DueNotificationResult {
    * read the reminders before this async pass wrote the new status.
    */
   newlyMissed: number;
-  permissionGranted: boolean;
   /**
    * Epoch-ms of the earliest still-unfired prealert or due fire across all
    * actionable reminders, or `undefined` if nothing is pending. The scheduler
@@ -102,10 +103,6 @@ export interface DueNotificationResult {
 
 /** In-memory snapshot of the fire-dedupe store for one scheduler pass. */
 type FireStore = Record<string, FireRecord>;
-
-export async function getNotificationPermissionState(): Promise<NotificationPermissionState> {
-  return (await isPermissionGranted()) ? "granted" : "unknown";
-}
 
 export async function enableReminderNotifications(): Promise<NotificationPermissionState> {
   if (await isPermissionGranted()) {
@@ -120,18 +117,13 @@ export async function enableReminderNotifications(): Promise<NotificationPermiss
  * Poll-tick driver. Reads the current prealert config, walks every
  * actionable reminder, and:
  *   - marks a non-recurring reminder `missed` if it came due while the app was
- *     off (well past due, never fired) — no stale alert, no auto-done,
+ *     off (well past due, never fired) — no stale alert,
  *   - fires any prealert whose window has been crossed and not yet fired,
  *   - fires the T-due toast (once) when due time has passed, leaving the
  *     reminder `pending` (acknowledge-to-complete — done only on the user's
  *     Done click; an unacknowledged fire stays pending + overdue, never `done`).
  */
 export async function notifyDueReminders(): Promise<DueNotificationResult> {
-  // The custom Linodea alert window does not depend on OS notification
-  // permission (that gate is only relevant to the deferred app-off OS-toast
-  // fallback), so we never block firing on it.
-  const permissionGranted = await isPermissionGranted().catch(() => false);
-
   const reminders = await listReminderNodes();
   const actionable = reminders.filter(isActionable);
   const sortedOffsets = sortDescending(getStoredPrealerts().offsets);
@@ -152,7 +144,11 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
     if (!Number.isFinite(dueMs)) {
       continue;
     }
-    const createdMs = new Date(reminder.createdAt).getTime();
+    // When the reminder was last changed: created, edited, snoozed, or rolled
+    // to its next occurrence. A prealert whose moment had already passed by
+    // then is stale — the user just set this schedule, so it would only pop a
+    // wrong "In 1 hour" straight away.
+    const changedMs = new Date(reminder.updatedAt).getTime();
     const record: FireRecord = store[reminder.id] ?? {};
 
     // Already surfaced as `missed` — inert here; it waits in the list until the
@@ -164,7 +160,7 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
 
     // Came due while we weren't watching AND is now too stale to surprise-fire
     // (more than the late-fire window past due, never fired): mark it `missed`
-    // instead of firing a stale alert and auto-doning it. Reminders overdue by
+    // instead of firing a stale alert. Reminders overdue by
     // less than the window fall through and *late-fire* below. Recurring
     // reminders are left to roll forward on their own (existing fire+advance).
     if (!record.due && !reminder.recurrence && dueMs <= now - LATE_FIRE_WINDOW_MS) {
@@ -192,9 +188,12 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
       for (const offset of sortedOffsets) {
         const fireMs = dueMs - offset.minutes * MS_PER_MINUTE;
         // Skip prealerts whose fire-time is already past T-due (offset 0),
-        // that would have fired before the reminder existed, or already fired.
+        // that come less than a minute after the reminder's last change, or
+        // already fired.
         if (fireMs >= dueMs) continue;
-        if (Number.isFinite(createdMs) && fireMs < createdMs) continue;
+        if (Number.isFinite(changedMs) && fireMs <= changedMs + PREALERT_MIN_NOTICE_MS) {
+          continue;
+        }
         if (record.prealerts?.includes(offset.minutes)) continue;
         // Not yet time — record it as a candidate for the next precise wake.
         if (fireMs > now) {
@@ -215,7 +214,7 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
       }
     }
 
-    // T-due — fire, then either re-arm (recurring) or auto-done ------
+    // T-due — fire, then re-arm (recurring) or wait for the user's Done ---
     if (!record.due) {
       if (dueMs <= now) {
         showAlert({
@@ -283,7 +282,7 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
 
   // Flush the pass's dedupe changes to SQLite. Rare in practice — only reminders
   // that actually fired this pass. Swallow per-write failures: a dropped write
-  // just re-fires next pass, matching the pre-S64 best-effort localStorage write.
+  // just re-fires next pass.
   for (const id of removed) {
     await clearReminderFireRecordCommand(id).catch(() => undefined);
   }
@@ -295,7 +294,6 @@ export async function notifyDueReminders(): Promise<DueNotificationResult> {
     sentCount,
     missedCount,
     newlyMissed,
-    permissionGranted,
     nextFireMs: Number.isFinite(nextFireMs) ? nextFireMs : undefined,
   };
 }
@@ -323,13 +321,9 @@ export async function clearReminderFireRecord(id: string): Promise<void> {
   await clearReminderFireRecordCommand(id).catch(() => undefined);
 }
 
-/** Set once the one-time localStorage→SQLite migration has run this session. */
-let localFireStoreMigrated = false;
-
-/** Read the fire-dedupe store from SQLite, migrating any legacy localStorage
- * records into it first. Returns an empty store if the read fails. */
+/** Read the fire-dedupe store from SQLite. Returns an empty store if the read
+ * fails. */
 async function readFireStore(): Promise<FireStore> {
-  await migrateLocalFireStoreOnce();
   try {
     return await getReminderFireRecords();
   } catch {
@@ -337,58 +331,4 @@ async function readFireStore(): Promise<FireStore> {
     // the 15s backstop, retries. Callers only ever add records, never clobber.
     return {};
   }
-}
-
-/**
- * One-time move of any pre-S64 fire records still sitting in WebView2
- * localStorage into SQLite, then delete the old keys so it never runs again.
- * Idempotent: a fresh/migrated install reads nothing and just flips the flag.
- * If a write fails the flag stays false and localStorage is left intact, so a
- * later pass retries. Runs only after `listReminderNodes` proved IPC is up.
- */
-async function migrateLocalFireStoreOnce(): Promise<void> {
-  if (localFireStoreMigrated) return;
-  try {
-    for (const [id, record] of Object.entries(readLegacyLocalFireStore())) {
-      await setReminderFireRecord(id, record);
-    }
-    localStorage.removeItem(FIRES_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_DUE_IDS_KEY);
-    localFireStoreMigrated = true;
-  } catch {
-    // Leave the flag false and localStorage intact; retry on a later pass.
-  }
-}
-
-/**
- * Parse any pre-S64 fire records out of localStorage: the v2 object store, or
- * the even older v1 array of "fired due" ids. Read-only — the caller removes
- * the keys after a successful SQLite import.
- */
-function readLegacyLocalFireStore(): FireStore {
-  try {
-    const raw = localStorage.getItem(FIRES_STORAGE_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as FireStore;
-      }
-    }
-    const legacy = localStorage.getItem(LEGACY_DUE_IDS_KEY);
-    if (legacy) {
-      const ids: unknown = JSON.parse(legacy);
-      if (Array.isArray(ids)) {
-        const migrated: FireStore = {};
-        for (const id of ids) {
-          if (typeof id === "string") {
-            migrated[id] = { due: true };
-          }
-        }
-        return migrated;
-      }
-    }
-  } catch {
-    // Ignore parse failures — nothing to migrate.
-  }
-  return {};
 }

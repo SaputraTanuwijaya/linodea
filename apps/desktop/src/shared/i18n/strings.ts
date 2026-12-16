@@ -87,9 +87,6 @@ export interface Strings {
     clearTags: string;
     clear: string;
   };
-  // A `category` block used to sit here with six translated names. Tags are
-  // user-authored text, so there is nothing to translate — the tag itself is
-  // the label, in whatever language the user typed it.
   settings: {
     appearance: { title: string; hint: string };
     notifications: { title: string; hint: (max: number) => string };
@@ -189,7 +186,6 @@ export interface Strings {
     intro: string;
     koFi: string;
     saweria: string;
-    comingSoon: string;
     feedbackTitle: string;
     feedbackHint: string;
     feedbackButton: string;
@@ -232,10 +228,16 @@ export interface Strings {
     unsupported: string;
     errors: {
       invalidKey: string;
+      keyNotAllowed: string;
+      region: string;
+      missingKey: string;
       quota: string;
       timeout: string;
       network: string;
       model: string;
+      provider: string;
+      invalidResponse: string;
+      credential: string;
       generic: string;
     };
   };
@@ -476,7 +478,6 @@ const STRINGS: Record<LanguageId, Strings> = {
         "Linodea is free and every feature is included. Donations keep it going.",
       koFi: "Ko-fi",
       saweria: "Saweria",
-      comingSoon: "Link coming soon",
       feedbackTitle: "Send feedback",
       feedbackHint:
         "Found a bug or have an idea? A short form comes straight to me.",
@@ -522,11 +523,17 @@ const STRINGS: Record<LanguageId, Strings> = {
       confirm: "Press Enter again to save",
       unsupported: "Gemini could not safely resolve that phrase.",
       errors: {
-        invalidKey: "Gemini rejected this API key.",
-        quota: "The Gemini quota or rate limit was reached.",
+        invalidKey: "Google doesn't recognize this API key. Copy it again from AI Studio.",
+        keyNotAllowed: "Google blocked this key from using Gemini. Create a new key in AI Studio.",
+        region: "Gemini isn't available in this region yet.",
+        missingKey: "No API key is saved yet.",
+        quota: "The Gemini quota or rate limit was reached. Wait a minute and try again.",
         timeout: "Gemini took too long to respond.",
-        network: "Could not reach Gemini.",
+        network: "Could not reach Gemini. Check the internet connection.",
         model: "Choose another Gemini model and test again.",
+        provider: "Gemini is having problems right now. Try again in a minute.",
+        invalidResponse: "Gemini's answer couldn't be read. Try again or choose another model.",
+        credential: "The system's key storage couldn't save or read the key.",
         generic: "AI Assist could not complete the request.",
       },
     },
@@ -547,7 +554,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       },
       ai: {
         label: "/ai",
-        description: "Open AI Assist setup, API key, and model selection.",
+        description: "Open AI Assist setup, Gemini API key, and model selection.",
       },
       list: {
         label: "/list",
@@ -780,7 +787,6 @@ const STRINGS: Record<LanguageId, Strings> = {
         "Linodea gratis dan semua fitur sudah termasuk. Donasi membantu pengembangannya terus berjalan.",
       koFi: "Ko-fi",
       saweria: "Saweria",
-      comingSoon: "Tautan segera hadir",
       feedbackTitle: "Kirim masukan",
       feedbackHint:
         "Menemukan bug atau punya ide? Formulir singkat langsung sampai ke saya.",
@@ -826,11 +832,17 @@ const STRINGS: Record<LanguageId, Strings> = {
       confirm: "Tekan Enter lagi untuk menyimpan",
       unsupported: "Gemini tidak dapat menyelesaikan frasa itu dengan aman.",
       errors: {
-        invalidKey: "Gemini menolak kunci API ini.",
-        quota: "Kuota atau batas permintaan Gemini tercapai.",
+        invalidKey: "Google tidak mengenali kunci API ini. Salin ulang dari AI Studio.",
+        keyNotAllowed: "Google memblokir kunci ini untuk Gemini. Buat kunci baru di AI Studio.",
+        region: "Gemini belum tersedia di wilayah ini.",
+        missingKey: "Belum ada kunci API yang disimpan.",
+        quota: "Kuota atau batas permintaan Gemini tercapai. Tunggu sebentar lalu coba lagi.",
         timeout: "Gemini terlalu lama merespons.",
-        network: "Tidak dapat menghubungi Gemini.",
+        network: "Tidak dapat menghubungi Gemini. Periksa koneksi internet.",
         model: "Pilih model Gemini lain lalu tes kembali.",
+        provider: "Gemini sedang bermasalah. Coba lagi sebentar lagi.",
+        invalidResponse: "Jawaban Gemini tidak dapat dibaca. Coba lagi atau pilih model lain.",
+        credential: "Penyimpanan kunci sistem gagal menyimpan atau membaca kunci.",
         generic: "Bantuan AI tidak dapat menyelesaikan permintaan.",
       },
     },
@@ -851,7 +863,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       },
       ai: {
         label: "/ai",
-        description: "Buka setup Bantuan AI, kunci API, dan pilihan model.",
+        description: "Buka setup Bantuan AI, kunci API Gemini, dan pilihan model.",
       },
       list: {
         label: "/list",

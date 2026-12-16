@@ -8,10 +8,9 @@
  *   - "autostartOff" — confirm turning OFF launch-on-startup in Settings
  *                      (reduces reliability the same way quitting does).
  *
- * Note: every kind here is triggered while the app already owns the foreground.
- * v0.1.2 briefly added an "update" kind fired from the background, which
- * Windows would not bring forward (foreground lock + `skipTaskbar` = nothing to
- * flash). Removed in v0.1.3 — background news is badged, not prompted.
+ * Every kind here is triggered while the app already owns the foreground.
+ * Windows will not bring a prompt forward for a background process, so
+ * background news (a ready update) is badged, never prompted.
  *
  * Themed + i18n like the rest of the app, so it replaces the native OS dialog
  * (which read as an error/system alert and broke the app's visual language).
@@ -20,12 +19,13 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useState } from "react";
 
 import { getStoredLanguage } from "@/features/language";
 import { CONFIRM_EVENT, CONFIRM_RESULT_EVENT } from "@/shared/config";
 import { stringsFor } from "@/shared/i18n";
+import { useTauriEvent } from "@/shared/lib";
 
 type ConfirmKind = "quit" | "autostart" | "autostartOff";
 
@@ -37,17 +37,12 @@ export function ConfirmPage() {
   const [kind, setKind] = useState<ConfirmKind | null>(null);
   const strings = useMemo(() => stringsFor(getStoredLanguage()), []);
 
+  useTauriEvent<ConfirmPayload>(CONFIRM_EVENT, (payload) => setKind(payload.kind));
+
+  // Startup race: if `show_confirm` fired before the listener above was ready
+  // (the first-run autostart prompt), drain the kind Rust stashed.
   useEffect(() => {
     let mounted = true;
-    let unlisten: UnlistenFn | undefined;
-    void listen<ConfirmPayload>(CONFIRM_EVENT, (event) => {
-      if (mounted) setKind(event.payload.kind);
-    }).then((fn) => {
-      if (mounted) unlisten = fn;
-      else fn();
-    });
-    // Startup race: if `show_confirm` fired before this listener was ready (the
-    // first-run autostart prompt), drain the kind Rust stashed.
     void invoke<ConfirmKind | null>("take_pending_confirm")
       .then((pending) => {
         if (mounted && pending) setKind(pending);
@@ -55,7 +50,6 @@ export function ConfirmPage() {
       .catch(() => undefined);
     return () => {
       mounted = false;
-      unlisten?.();
     };
   }, []);
 
@@ -68,7 +62,7 @@ export function ConfirmPage() {
         primaryLabel: strings.quitConfirm.cancel, // "Keep running" — recommended
         primaryConfirmed: false,
         secondaryLabel: strings.quitConfirm.confirm, // "Quit anyway"
-        secondaryDanger: true,
+        secondaryDestructive: true,
       };
     }
     if (kind === "autostart") {
@@ -78,7 +72,7 @@ export function ConfirmPage() {
         primaryLabel: strings.autostartPrompt.enable, // "Yes" — recommended
         primaryConfirmed: true,
         secondaryLabel: strings.autostartPrompt.notNow,
-        secondaryDanger: false,
+        secondaryDestructive: false,
       };
     }
     if (kind === "autostartOff") {
@@ -88,7 +82,7 @@ export function ConfirmPage() {
         primaryLabel: strings.disableAutostartConfirm.keepOn, // recommended
         primaryConfirmed: false,
         secondaryLabel: strings.disableAutostartConfirm.turnOff,
-        secondaryDanger: true,
+        secondaryDestructive: true,
       };
     }
     return null;
@@ -128,10 +122,9 @@ export function ConfirmPage() {
         <div className="flex items-center justify-end gap-2">
           <button
             className={
-              "h-8 rounded-md border border-[var(--lin-border)] px-3 text-xs font-medium transition " +
-              (view.secondaryDanger
-                ? "text-[var(--lin-danger)] hover:bg-[var(--lin-danger-bg)]"
-                : "text-[var(--lin-text)] hover:bg-[var(--lin-bg-hover)]")
+              view.secondaryDestructive
+                ? "h-8 rounded-md bg-[var(--lin-danger-fill)] px-3 text-xs font-medium text-white transition hover:bg-[var(--lin-danger-fill-hover)]"
+                : "h-8 rounded-md border border-[var(--lin-border)] px-3 text-xs font-medium text-[var(--lin-text)] transition hover:bg-[var(--lin-bg-hover)]"
             }
             onClick={() => resolve(!view.primaryConfirmed)}
             type="button"

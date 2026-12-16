@@ -166,6 +166,14 @@ const COUNTDOWN_PATTERN = new RegExp(
   "i",
 );
 
+/**
+ * Whether `input` uses the `/countdown` command. Exported for callers that only
+ * have a stored raw input — the desktop labels countdown reminders from it.
+ */
+export function hasCountdownCommand(input: string): boolean {
+  return COUNTDOWN_PATTERN.test(input);
+}
+
 function roundToMinute(ms: number): number {
   return Math.round(ms / 60_000) * 60_000;
 }
@@ -188,7 +196,7 @@ export function parseReminderWithNow(
   const rawNormalized = normalizeReminderInput(rawInput);
   // Pull the `/countdown` keyword out before any other parsing so it can't
   // pollute the title; remember it to skip minute-snapping below.
-  const countdown = COUNTDOWN_PATTERN.test(rawNormalized);
+  const countdown = hasCountdownCommand(rawNormalized);
   const normalizedInput = countdown
     ? normalizeReminderInput(rawNormalized.replace(COUNTDOWN_PATTERN, " "))
     : rawNormalized;
@@ -439,11 +447,6 @@ function parseDateTime(
     const clock = relative.days !== undefined ? time : undefined;
     if (clock && relative.days !== undefined) {
       const baseDate = addDaysInTimezone(now, timezone, relative.days);
-      const connector = findRelativeClockConnector(
-        input,
-        relative.segment.end,
-        clock.segment.start,
-      );
       return {
         scheduledAt: localDateTimeToUtcIso(
           {
@@ -456,11 +459,7 @@ function parseDateTime(
           },
           timezone,
         ),
-        segments: [
-          relative.segment,
-          ...(connector ? [connector] : []),
-          clock.segment,
-        ],
+        segments: [relative.segment, clock.segment],
         issues: clock.issue ? [clock.issue] : [],
         hasScheduledAt: true,
         hasDate: true,
@@ -489,14 +488,9 @@ function parseDateTime(
   const dateIssues: ParserIssue[] = dateFinding?.issue ? [dateFinding.issue] : [];
   const calendarDate = earlyCalendarDate;
   const timeIssues: ParserIssue[] = time?.issue ? [time.issue] : [];
-  const calendarConnector =
-    calendarDate && time
-      ? findRelativeClockConnector(input, calendarDate.segment.end, time.segment.start)
-      : undefined;
   const segments = [
     ...(dateMatch ? [dateMatch.segment] : []),
     ...(calendarDate ? [calendarDate.segment] : []),
-    ...(calendarConnector ? [calendarConnector] : []),
     ...(time ? [time.segment] : []),
   ];
 
@@ -663,21 +657,10 @@ function findRelativeTime(input: string):
   | undefined {
   const candidates: Array<{ ms: number; days?: number; segment: TextSegment }> = [];
 
-  // Primary: digits or a spelled number word, then a unit.
-  const main = new RegExp(
-    `\\b(?:in\\s+)?(${AMOUNT})\\s*(${RELATIVE_UNITS})\\b(?:\\s+lagi)?`,
-    "i",
-  ).exec(input);
-  if (main?.index !== undefined) {
-    const amount = amountToNumber(main[1]);
-    if (!Number.isNaN(amount)) {
-      candidates.push({
-        ms: relativeUnitToMs(amount, main[2]),
-        days: isDayUnit(main[2]) ? amount : undefined,
-        segment: { start: main.index, end: main.index + main[0].length },
-      });
-    }
-  }
+  // Primary: digits or a spelled number word, then a unit — or several of
+  // them (`1h30m`, `2 jam 30 menit`).
+  const main = findDuration(input);
+  if (main) candidates.push(main);
 
   // ID `se-` fused prefix: `sejam lagi`, `in sehari` → amount 1.
   const se = new RegExp(
@@ -710,19 +693,87 @@ function findRelativeTime(input: string):
   return candidates[0];
 }
 
-function isDayUnit(unit: string): boolean {
-  return ["d", "day", "days", "hari"].includes(unit.toLowerCase());
+/**
+ * A duration's amount: a number word, or digits with an optional decimal part
+ * written either way (`1.5 jam`, `1,5 jam`). Without the decimal, `1.5 jam
+ * lagi` read as `5 jam` and was scheduled five hours out.
+ */
+const DURATION_AMOUNT = `\\d{1,3}(?:[.,]\\d{1,2})?|${NUMBER_WORD_ALTERNATION}`;
+
+function durationAmountToNumber(token: string): number {
+  if (/^\d+(?:[.,]\d+)?$/.test(token)) return Number(token.replace(",", "."));
+  return amountToNumber(token);
 }
 
-function findRelativeClockConnector(
+/**
+ * One `<amount><unit>` piece of a duration. A letter right after the unit
+ * means it was the start of a word (`5 miles`, `2 apples`), not a unit; a
+ * digit is allowed because the next piece can follow with no space (`1h30m`).
+ */
+const DURATION_PART = `(${DURATION_AMOUNT})\\s*(${RELATIVE_UNITS})(?![\\p{L}_])`;
+const DURATION_START = new RegExp(`\\b(?:in\\s+)?${DURATION_PART}`, "giu");
+/** A further piece: `30m`, ` 30 menit`, `, 30 minutes`, ` and 30 minutes`, ` dan 30 menit`. */
+const DURATION_NEXT = new RegExp(`\\s*(?:,\\s*|(?:and|dan)\\s+)?${DURATION_PART}`, "iuy");
+const DURATION_LAGI = /\s+lagi\b/iy;
+/** What may not touch the end of a duration (`5m2`). */
+const GLUED_ON = /[\p{L}\p{N}_]/u;
+
+/**
+ * Find the first duration and add up its pieces: `1h30m`, `1h 30m`,
+ * `1 hour 30 minutes`, `2 hours and 30 minutes`, `1 jam 30 menit`, `2 jam dan
+ * 30 menit`. Reading only the first piece scheduled `in 1h 30m` an hour out
+ * and left "30m" in the title, and `1h30m` matched nothing at all.
+ *
+ * Each further piece must use a smaller unit than the one before (hours, then
+ * minutes, then seconds), the way people write durations; anything else ends
+ * the duration and stays in the title.
+ */
+function findDuration(
   input: string,
-  start: number,
-  end: number,
-): TextSegment | undefined {
-  if (end <= start) return undefined;
-  return /^\s*(?:at|pukul)\s*$/i.test(input.slice(start, end))
-    ? { start, end }
-    : undefined;
+): { ms: number; days?: number; segment: TextSegment } | undefined {
+  for (const first of input.matchAll(DURATION_START)) {
+    const amount = durationAmountToNumber(first[1]);
+    if (Number.isNaN(amount)) continue;
+
+    let ms = relativeUnitToMs(amount, first[2]);
+    let unitMs = relativeUnitToMs(1, first[2]);
+    let pieces = 1;
+    let end = first.index + first[0].length;
+
+    for (;;) {
+      DURATION_NEXT.lastIndex = end;
+      const next = DURATION_NEXT.exec(input);
+      if (!next) break;
+      const nextAmount = durationAmountToNumber(next[1]);
+      const nextUnitMs = relativeUnitToMs(1, next[2]);
+      if (Number.isNaN(nextAmount) || nextUnitMs >= unitMs) break;
+      ms += relativeUnitToMs(nextAmount, next[2]);
+      unitMs = nextUnitMs;
+      pieces += 1;
+      end = DURATION_NEXT.lastIndex;
+    }
+
+    if (GLUED_ON.test(input.charAt(end))) continue;
+
+    DURATION_LAGI.lastIndex = end;
+    if (DURATION_LAGI.exec(input)) end = DURATION_LAGI.lastIndex;
+
+    return {
+      ms,
+      // Whole days alone can take a clock time (`in 2 days at 9am`); a
+      // duration with hours, minutes or half a day in it is an exact instant.
+      days:
+        pieces === 1 && isDayUnit(first[2]) && Number.isInteger(amount)
+          ? amount
+          : undefined,
+      segment: { start: first.index, end },
+    };
+  }
+  return undefined;
+}
+
+function isDayUnit(unit: string): boolean {
+  return ["d", "day", "days", "hari"].includes(unit.toLowerCase());
 }
 
 /** Weekday name → index (0 = Sunday). EN full + 3-letter; ID full. */
@@ -1145,10 +1196,44 @@ function makeAmbiguousIssue(
   };
 }
 
-function findClockTime(
-  input: string,
-): { parts: TimeParts; segment: TextSegment; issue?: ParserIssue } | undefined {
-  const english = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(input);
+/**
+ * A word that only introduces the clock time after it: `at 7pm`, `@ 7pm`,
+ * `pukul 19:00`, `pada jam 7 malam`, `pada pukul 7 malam`. It has to leave the
+ * title together with the time — `call mom at 7pm` used to save the title
+ * "call mom at". Only the words directly before the time are taken, so the
+ * `at` in `look at the report at 9am` stays.
+ */
+const CLOCK_CONNECTOR_BEFORE = /(?:^|\s)(?:at|@|pada|pukul)(?:\s+(?:pada|pukul))?\s*$/i;
+
+type ClockTimeFinding = { parts: TimeParts; segment: TextSegment; issue?: ParserIssue };
+
+// Minutes may follow a dot as well as a colon (`jam 7.30`, `7.30pm`,
+// `7.30 malam`): Indonesian writes times that way. Without it `jam 7.30` fired
+// at 07:00 and `7.30pm` read as "30pm", i.e. 18:00. The dot is only accepted
+// where `jam`, am/pm or a time-of-day word already marks the number as a time.
+const INDONESIAN_CLOCK = /\bjam\s+(\d{1,2})(?:[:.](\d{2}))?\s*(pagi|siang|sore|malam)?\b/gi;
+/** A duration unit at the start of the text that follows. */
+const UNIT_NEXT = new RegExp(`^\\s*(?:${RELATIVE_UNITS})(?![\\p{L}_])`, "iu");
+
+function findClockTime(input: string): ClockTimeFinding | undefined {
+  const found = matchClockTime(input);
+  if (!found) return undefined;
+
+  const before = input.slice(0, found.segment.start);
+  const connector = CLOCK_CONNECTOR_BEFORE.exec(before);
+  if (!connector) return found;
+
+  // The pattern may have consumed the whitespace in front of the word; keep
+  // that outside the segment so removal can't glue the neighbours together.
+  const leading = connector[0].length - connector[0].trimStart().length;
+  return {
+    ...found,
+    segment: { start: connector.index + leading, end: found.segment.end },
+  };
+}
+
+function matchClockTime(input: string): ClockTimeFinding | undefined {
+  const english = /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i.exec(input);
   if (english?.index !== undefined) {
     return {
       parts: toTwelveHourTime(
@@ -1160,8 +1245,12 @@ function findClockTime(
     };
   }
 
-  const indonesian =
-    /\bjam\s+(\d{1,2})(?::(\d{2}))?\s*(pagi|siang|sore|malam)?\b/i.exec(input);
+  // `jam` is also the hours unit. In `2 jam 30 menit` the `jam 30` belongs to a
+  // duration, and reading it as a clock time put a /link at 06:00 the next
+  // day; the unit right after the number gives it away.
+  const indonesian = [...input.matchAll(INDONESIAN_CLOCK)].find(
+    (match) => match[3] || !UNIT_NEXT.test(input.slice(match.index + match[0].length)),
+  );
   if (indonesian?.index !== undefined) {
     let marker = indonesian[3]?.toLowerCase();
     let end = indonesian.index + indonesian[0].length;
@@ -1197,7 +1286,7 @@ function findClockTime(
   // when `pagi/siang/sore/malam` immediately follows the number. Checked after
   // the `jam` form above, which already covers `jam 7 pagi`.
   const markerOnly =
-    /\b(\d{1,2})(?::(\d{2}))?\s+(pagi|siang|sore|malam)\b/i.exec(input);
+    /\b(\d{1,2})(?:[:.](\d{2}))?\s+(pagi|siang|sore|malam)\b/i.exec(input);
   if (markerOnly?.index !== undefined) {
     return {
       parts: toIndonesianTime(
@@ -1215,7 +1304,11 @@ function findClockTime(
   // Bare 24-hour time (`19:00`) — recognized with or without a date word. The
   // pattern is strict (`16:9`, `2:5`, `16:90` don't match), so the false-match
   // risk is low. Time-only resolves to today, or tomorrow if already past.
-  const bare = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(input);
+  // With a dot (`19.00`) it needs `pukul` in front: on its own, `versi 2.10`
+  // is a version number, not ten past two.
+  const bare =
+    /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(input) ??
+    /(?<=\bpukul\s+)([01]?\d|2[0-3])\.([0-5]\d)\b/i.exec(input);
   if (!bare || bare.index === undefined) {
     return undefined;
   }

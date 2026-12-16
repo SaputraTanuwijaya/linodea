@@ -2,8 +2,8 @@
  * Tests for the reminder notification state machine (`notifyDueReminders`).
  *
  * Pins the behavior of every branch — future / on-time-due / late-fire /
- * missed / already-missed / prealert-dedupe / recurring-advance / snooze-timing
- * — by driving the function over an in-memory world with a fake clock. It reads
+ * missed / already-missed / prealert-dedupe / stale-prealert / recurring-advance
+ * / snooze-timing — by driving the function over an in-memory world with a fake clock. It reads
  * through `listReminderNodes` / `getReminderFireRecords` and writes through the
  * command wrappers, so we mock those boundaries.
  *
@@ -13,7 +13,7 @@
  * an unacknowledged fire stays pending + overdue, never silently `done`.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReminderNode } from "@linodea/types";
 import type { FireRecord } from "../api/commands";
 
@@ -130,23 +130,6 @@ function makeReminder(overrides: Partial<ReminderNode> = {}): ReminderNode {
   };
 }
 
-beforeAll(() => {
-  // notifications.ts touches localStorage in its one-time legacy migration; the
-  // node env has none, so give it a minimal in-memory stub (starts empty → the
-  // migration is a clean no-op).
-  const store = new Map<string, string>();
-  globalThis.localStorage = {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-    clear: () => store.clear(),
-    key: () => null,
-    get length() {
-      return store.size;
-    },
-  } as Storage;
-});
-
 beforeEach(() => {
   H.reminders = [];
   H.fireStore = {};
@@ -261,6 +244,62 @@ describe("notifyDueReminders", () => {
     await notifyDueReminders();
 
     expect(prealertAlerts()).toHaveLength(1); // no second prealert
+  });
+
+  it("skips a prealert whose moment passed before the reminder was last edited", async () => {
+    // Saputra's 2026-10-05 countdown: created 55 min ago, re-saved just now as
+    // "1 hour" from now. The 1-hour prealert lands on the edit itself — it
+    // used to fire straight away and hide the countdown window.
+    const r = makeReminder({
+      createdAt: iso(-55 * MIN),
+      updatedAt: BASE_ISO,
+      scheduledAt: iso(60 * MIN),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 24 * 60 }, { minutes: 60 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 60 * MIN);
+  });
+
+  it("skips a prealert as long as the whole wait, even after minute rounding", async () => {
+    // `in 30m coffee break` typed 40 s past the minute: the parser rounds the
+    // due time up to 30m20s away, so the 30-minute prealert falls 20 s after
+    // saving. It used to pop right away; the 10-minute one is still useful.
+    vi.setSystemTime(new Date(BASE_MS + 20 * 1000));
+    const r = makeReminder({
+      createdAt: BASE_ISO,
+      updatedAt: BASE_ISO,
+      scheduledAt: iso(30 * MIN + 20 * 1000),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 30 }, { minutes: 10 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 20 * MIN + 20 * 1000);
+  });
+
+  it("does not pop old prealerts right after a snooze, but keeps ones still ahead", async () => {
+    // Created two days ago, snoozed just now for 10 minutes: the 1-day and
+    // 1-hour prealerts belong to the old schedule; the 5-minute one is ahead.
+    const r = makeReminder({
+      createdAt: iso(-2 * 24 * 60 * MIN),
+      updatedAt: BASE_ISO,
+      status: "snoozed",
+      scheduledAt: iso(-1 * MIN),
+      snoozedUntil: iso(10 * MIN),
+    });
+    H.reminders = [r];
+    H.prealertOffsets = [{ minutes: 24 * 60 }, { minutes: 60 }, { minutes: 5 }];
+
+    const result = await notifyDueReminders();
+
+    expect(prealertAlerts()).toHaveLength(0);
+    expect(result.nextFireMs).toBe(BASE_MS + 5 * MIN);
   });
 
   it("advances a recurring reminder instead of completing it", async () => {

@@ -12,7 +12,14 @@
 import { describe, expect, it } from "vitest";
 import type { ChainNode, ReminderNode } from "@linodea/types";
 
-import { collectTagsInUse, groupChainsByTag, primaryTag, UNTAGGED } from "./reminder";
+import {
+  collectTagsInUse,
+  editKeepsTiming,
+  groupChainsByTag,
+  isCountdown,
+  primaryTag,
+  UNTAGGED,
+} from "./reminder";
 
 function node(id: string, tags: string[]): ReminderNode {
   return {
@@ -98,5 +105,52 @@ describe("collectTagsInUse", () => {
 
   it("ignores untagged reminders rather than emitting an empty string", () => {
     expect(collectTagsInUse([chain("a", []), chain("b", ["kerja"])])).toEqual(["kerja"]);
+  });
+});
+
+describe("isCountdown", () => {
+  it("reads the /countdown command back from the raw input", () => {
+    const countdown = { ...node("timer", []), rawInput: "/countdown 5 menit lagi angkat jemuran" };
+    expect(isCountdown(countdown)).toBe(true);
+    expect(isCountdown({ ...node("plain", []), rawInput: "besok jam 7 pagi olahraga" })).toBe(false);
+  });
+});
+
+describe("editKeepsTiming", () => {
+  // Both sides parse against one instant, so the stored text's own capture
+  // time doesn't matter — only whether the time words changed.
+  const options = { now: new Date("2026-10-05T07:55:47.411Z"), preferredLanguage: "en" as const };
+  const stored = (rawInput: string) => ({ ...node("r", []), rawInput });
+
+  it("keeps the time when a relative countdown is re-saved unchanged", () => {
+    // Saputra's 2026-10-05 case: re-saving this moved it an hour from the save.
+    const input = "/countdown 1 hour remind rich extra class";
+    expect(editKeepsTiming(stored(input), input, options)).toBe(true);
+  });
+
+  it("keeps the time when only the title changes", () => {
+    expect(
+      editKeepsTiming(stored("besok jam 7 pagi olahraga"), "besok jam 7 pagi olahraga pagi", options),
+    ).toBe(true);
+    expect(editKeepsTiming(stored("30m lagi angkat jemuran"), "30m lagi angkat jemuran dulu", options)).toBe(
+      true,
+    );
+  });
+
+  it("re-times when the time words change", () => {
+    expect(
+      editKeepsTiming(stored("/countdown 1 hour rich class"), "/countdown 2 hours rich class", options),
+    ).toBe(false);
+    expect(editKeepsTiming(stored("besok jam 7 pagi olahraga"), "lusa jam 7 pagi olahraga", options)).toBe(
+      false,
+    );
+  });
+
+  it("re-times when only the repeat changes", () => {
+    expect(editKeepsTiming(stored("every day jam 9 standup"), "jam 9 standup", options)).toBe(false);
+  });
+
+  it("re-times when the stored text has no time the local parser can read", () => {
+    expect(editKeepsTiming(stored("arroser les plantes"), "arroser les plantes", options)).toBe(false);
   });
 });
