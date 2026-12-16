@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn real_interfaces_sort_before_virtual_ones() {
-        let mut entries = vec![
+        let mut entries = [
             (true, "192.168.160.1".to_string()),
             (false, "10.127.16.155".to_string()),
         ];

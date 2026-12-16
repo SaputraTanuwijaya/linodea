@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(info.get_port(), 7643);
         assert!(info.get_fullname().starts_with("Linodea."));
         assert_eq!(
-            info.get_property_val_str("protocol").as_deref(),
+            info.get_property_val_str("protocol"),
             Some("1"),
             "a phone reads the protocol before connecting"
         );
