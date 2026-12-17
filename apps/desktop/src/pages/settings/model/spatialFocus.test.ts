@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { directionForKey, pickInDirection, type Box } from "./spatialFocus";
+import { directionForKey } from "@/shared/lib";
+
+import { pickInDirection, type Box } from "./spatialFocus";
 
 const box = (left: number, top: number, width = 100, height = 30): Box => ({
   left,

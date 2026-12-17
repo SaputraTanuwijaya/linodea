@@ -20,9 +20,12 @@
 
 import { useCallback, useEffect, type KeyboardEvent, type RefObject } from "react";
 
-import { directionForKey, isLetterKey, pickInDirection } from "./spatialFocus";
+import { directionForKey, isLetterKey } from "@/shared/lib";
+
+import { pickInDirection } from "./spatialFocus";
 
 const FOCUSABLE = [
+  "a[href]",
   "button:not([disabled])",
   "input:not([disabled]):not([type='hidden'])",
   "select:not([disabled])",

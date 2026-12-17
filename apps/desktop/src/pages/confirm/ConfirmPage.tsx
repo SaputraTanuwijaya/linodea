@@ -20,12 +20,12 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getStoredLanguage } from "@/features/language";
 import { CONFIRM_EVENT, CONFIRM_RESULT_EVENT } from "@/shared/config";
 import { stringsFor } from "@/shared/i18n";
-import { useTauriEvent } from "@/shared/lib";
+import { directionForKey, useTauriEvent } from "@/shared/lib";
 
 type ConfirmKind = "quit" | "autostart" | "autostartOff";
 
@@ -94,14 +94,43 @@ export function ConfirmPage() {
     void invoke("dismiss_confirm").catch(() => undefined);
   }
 
-  // Enter = recommended action; Escape = the safe/decline outcome (never quits,
-  // never enables) so an accidental dismiss can't do the surprising thing.
+  const secondaryRef = useRef<HTMLButtonElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+
+  // Keyboard: the recommended button has focus when the pop-up opens. Arrows
+  // or WASD move between the two buttons (left/up = the left one), Enter
+  // presses the highlighted one, Escape = the safe/decline outcome (never
+  // quits, never enables) so an accidental dismiss can't do the surprising
+  // thing.
   useEffect(() => {
     if (!view) return;
     const active = view;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") resolve(false);
-      else if (event.key === "Enter") resolve(active.primaryConfirmed);
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        resolve(false);
+        return;
+      }
+      if (event.key === "Enter") {
+        // preventDefault stops the browser's own click on the focused button,
+        // so the choice resolves exactly once.
+        event.preventDefault();
+        if (document.activeElement === secondaryRef.current) {
+          resolve(!active.primaryConfirmed);
+        } else {
+          resolve(active.primaryConfirmed);
+        }
+        return;
+      }
+      const direction = directionForKey(event.key);
+      if (!direction) return;
+      event.preventDefault();
+      const target =
+        direction === "left" || direction === "up"
+          ? secondaryRef.current
+          : primaryRef.current;
+      target?.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -111,7 +140,7 @@ export function ConfirmPage() {
   if (!view) return null;
 
   return (
-    <main className="flex h-screen w-screen items-stretch bg-transparent p-2">
+    <main className="keyboard-nav flex h-screen w-screen items-stretch bg-transparent p-2">
       <div className="flex w-full flex-col justify-between gap-3 rounded-2xl border border-[var(--lin-border)] bg-[var(--lin-bg)] px-5 py-4 shadow-2xl">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--lin-text)]">{view.title}</p>
@@ -127,6 +156,7 @@ export function ConfirmPage() {
                 : "h-8 rounded-md border border-[var(--lin-border)] px-3 text-xs font-medium text-[var(--lin-text)] transition hover:bg-[var(--lin-bg-hover)]"
             }
             onClick={() => resolve(!view.primaryConfirmed)}
+            ref={secondaryRef}
             type="button"
           >
             {view.secondaryLabel}
@@ -135,6 +165,7 @@ export function ConfirmPage() {
             autoFocus
             className="h-8 rounded-md bg-[var(--lin-accent)] px-3 text-xs font-semibold text-[var(--lin-bg)] transition hover:opacity-90"
             onClick={() => resolve(view.primaryConfirmed)}
+            ref={primaryRef}
             type="button"
           >
             {view.primaryLabel}
