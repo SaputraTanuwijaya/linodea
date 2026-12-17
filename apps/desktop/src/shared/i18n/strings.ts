@@ -162,6 +162,9 @@ export interface Strings {
     feedbackTitle: string;
     feedbackHint: string;
     feedbackButton: string;
+    licensesTitle: string;
+    licensesHint: string;
+    licensesButton: string;
   };
   ai: {
     fallbackLabel: string;
@@ -417,6 +420,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       feedbackHint:
         "Found a bug or have an idea? A short form comes straight to me.",
       feedbackButton: "Open feedback form",
+      licensesTitle: "Third-party licenses",
+      licensesHint:
+        "Linodea is built on open-source libraries. Their licenses and copyright notices are listed here.",
+      licensesButton: "View licenses",
     },
     ai: {
       fallbackLabel: "Use AI when local parsing fails",
@@ -688,6 +695,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       feedbackHint:
         "Menemukan bug atau punya ide? Formulir singkat langsung sampai ke saya.",
       feedbackButton: "Buka formulir masukan",
+      licensesTitle: "Lisensi pihak ketiga",
+      licensesHint:
+        "Linodea dibangun di atas pustaka open-source. Lisensi dan pemberitahuan hak ciptanya tercantum di sini.",
+      licensesButton: "Lihat lisensi",
     },
     ai: {
       fallbackLabel: "Gunakan AI saat parser lokal gagal",
