@@ -57,7 +57,9 @@ export function PrealertsSection({
         sorted.map((offset, index) => (
           <PrealertRow
             index={index}
-            key={`${index}-${offset.minutes}`}
+            // By position, not value: a value key rebuilt the row on every
+            // edit, which dropped focus from the field being typed in.
+            key={index}
             offset={offset}
             onDelete={() => deleteOffset(index)}
             onUpdate={(minutes) => updateOffset(index, minutes)}
