@@ -94,7 +94,7 @@ Type `/` in the capture bar:
 
 ## Status
 
-Version 0.1.7, Windows only. Capture, the English and Indonesian parser, prealerts, the alert window, recurring reminders, chains, tags, AI Assist and in-app updates all work today.
+Version 0.1.8, Windows only. Capture, the English and Indonesian parser, prealerts, the alert window, recurring reminders, chains, tags, AI Assist and in-app updates all work today.
 
 In the works: an Android companion, deliberately not sync. The desktop hands a reminder's schedule to the phone once, and the phone's own alarm fires it, even with the PC switched off and the phone offline. No server runs on your behalf at reminder time. The handoff goes over your own network by default; anything else will be opt-in, off by default, and unable to read what it carries.
 
