@@ -82,7 +82,7 @@ Type `/` in the capture bar:
 
 - Reminders live in one SQLite file on your computer. There's no account, no subscription and no server that holds them.
 - Linodea goes online for two things only:
-  - **Updates.** Shortly after it starts, it checks GitHub for a newer version and downloads it in the background. It asks before restarting to apply it. You can also check by hand in Settings.
+  - **Updates.** Shortly after it starts, it checks GitHub for a newer version and downloads it in the background, along with that version's release notes so Settings can show what's new. It asks before restarting to apply it. You can also check by hand in Settings.
   - **AI Assist, only if you turn it on.** It's off by default and uses your own Gemini API key. When it's on, only phrases the local parser couldn't read, or that looked wrong, are sent to Gemini, with the time context needed to resolve them.
 - Reminders fire only while Linodea is running. It sits in the tray, and it offers to start with Windows so a restart doesn't silence them.
 

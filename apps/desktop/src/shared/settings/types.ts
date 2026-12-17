@@ -61,10 +61,16 @@ export interface SettingsBundle {
  *   - `title` and `hint` are selectors so they can interpolate from strings.
  *   - `Component` is rendered under the section's title and hint; it receives
  *     the full bundle and picks what it needs.
+ *   - `badge` (optional) marks the section in the sidebar.
  */
 export interface SettingsSectionDescriptor {
   id: string;
   title: (s: Strings) => string;
   hint: (s: Strings) => string;
   Component: ComponentType<{ bundle: SettingsBundle }>;
+  /**
+   * Whether the section wants attention (an accent dot on its sidebar entry).
+   * Settings opened without a target section opens the first one that does.
+   */
+  badge?: (bundle: SettingsBundle) => boolean;
 }

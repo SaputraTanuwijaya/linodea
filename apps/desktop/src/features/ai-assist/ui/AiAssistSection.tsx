@@ -136,6 +136,7 @@ export function AiAssistSection({
               {strings.ai.connectionStored}
             </p>
             <button
+              data-focus="text"
               className="shrink-0 text-xs text-[var(--lin-text-dim)] underline decoration-[var(--lin-border)] underline-offset-4 hover:text-[var(--lin-text)]"
               onClick={() => setConnectionOpen(true)}
               type="button"
@@ -154,6 +155,7 @@ export function AiAssistSection({
               </label>
               {configured ? (
                 <button
+                  data-focus="text"
                   className="text-xs text-[var(--lin-text-dim)] underline decoration-[var(--lin-border)] underline-offset-4 hover:text-[var(--lin-text)]"
                   onClick={() => setConnectionOpen(false)}
                   type="button"
@@ -189,6 +191,7 @@ export function AiAssistSection({
                 {state.isConfiguring ? strings.ai.testing : strings.ai.saveAndTest}
               </button>
               <button
+                data-focus="text"
                 className="text-xs text-[var(--lin-text-dim)] underline decoration-[var(--lin-border)] underline-offset-4 hover:text-[var(--lin-text)]"
                 onClick={() => setGuideOpen((open) => !open)}
                 type="button"
@@ -197,6 +200,7 @@ export function AiAssistSection({
               </button>
               {configured ? (
                 <button
+                  data-focus="text"
                   className="ml-auto text-xs text-[var(--lin-danger)] hover:underline"
                   disabled={state.isConfiguring}
                   onClick={() => void controller.removeApiKey()}
@@ -222,6 +226,7 @@ export function AiAssistSection({
                   {strings.ai.setupGuide}
                 </p>
                 <a
+                  data-focus="text"
                   className="mt-1 inline-block break-all text-xs text-[var(--lin-text)] underline decoration-[var(--lin-text-dim)] underline-offset-4 hover:text-[var(--lin-accent)]"
                   href={AI_STUDIO_URL}
                   onClick={(event) => void openAiStudio(event)}
@@ -251,6 +256,7 @@ export function AiAssistSection({
               {strings.ai.modelLabel}
             </label>
             <button
+              data-focus="text"
               className="text-xs text-[var(--lin-text-dim)] hover:text-[var(--lin-text)] disabled:opacity-50"
               disabled={state.isConfiguring}
               onClick={() => void controller.refreshModels()}

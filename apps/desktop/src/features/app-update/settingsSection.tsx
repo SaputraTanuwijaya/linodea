@@ -15,4 +15,7 @@ export const appUpdateSettingsSection: SettingsSectionDescriptor = {
   title: (strings) => strings.settings.updates.title,
   hint: (strings) => strings.settings.updates.hint,
   Component: AppUpdateSettingsContent,
+  // Same condition as the dot on the ••• button, so the dot that brought the
+  // user into Settings is still there to follow.
+  badge: (bundle) => bundle.appUpdate.state.phase === "ready",
 };

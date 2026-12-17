@@ -88,6 +88,8 @@ export interface Strings {
     clear: string;
   };
   settings: {
+    /** Sidebar footer: how to drive Settings without a mouse. */
+    keyboardHint: string;
     appearance: { title: string; hint: string };
     notifications: { title: string; hint: (max: number) => string };
     alerts: {
@@ -153,6 +155,11 @@ export interface Strings {
     installButton: string;
     /** Tooltip on the ••• badge dot. */
     badgeLabel: string;
+    /** Heading over the release notes of the version being offered. */
+    whatsNew: (version: string) => string;
+    notesLoading: string;
+    notesUnavailable: string;
+    openReleasePage: string;
   };
   /** Settings → Support: donation links + feedback form. */
   support: {
@@ -322,6 +329,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       clear: "Clear completed",
     },
     settings: {
+      keyboardHint: "Arrows or WASD to move · Enter to choose · Esc to go back",
       appearance: {
         title: "Appearance",
         hint: "Switch the look of the popup. New themes can be added later.",
@@ -410,6 +418,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       checkButton: "Check for updates",
       installButton: "Restart to update",
       badgeLabel: "An update is ready to install",
+      whatsNew: (version) => `What's new in ${version}`,
+      notesLoading: "Loading the release notes...",
+      notesUnavailable: "The release notes couldn't be loaded.",
+      openReleasePage: "Read on GitHub",
     },
     support: {
       intro:
@@ -597,6 +609,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       clear: "Bersihkan selesai",
     },
     settings: {
+      keyboardHint: "Panah atau WASD untuk pindah · Enter untuk memilih · Esc untuk kembali",
       appearance: {
         title: "Tampilan",
         hint: "Ganti tema popup. Tema baru bisa ditambah nanti.",
@@ -685,6 +698,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       checkButton: "Periksa pembaruan",
       installButton: "Mulai ulang untuk memperbarui",
       badgeLabel: "Pembaruan siap dipasang",
+      whatsNew: (version) => `Yang baru di versi ${version}`,
+      notesLoading: "Memuat catatan rilis...",
+      notesUnavailable: "Catatan rilis tidak bisa dimuat.",
+      openReleasePage: "Baca di GitHub",
     },
     support: {
       intro:

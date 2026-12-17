@@ -10,6 +10,18 @@ export const SAWERIA_URL = "https://saweria.co/stratsix";
 // (a dev run that skipped the bundle step, or a broken install).
 export const THIRD_PARTY_NOTICES_URL =
   "https://github.com/SaputraTanuwijaya/linodea/blob/main/THIRD_PARTY_NOTICES.txt";
+
+/**
+ * The GitHub release for a version: the page a person reads, and the API
+ * record the Updates panel reads its "What's new" from. The updater feed
+ * (`latest.json`) carries no notes, because the release text is written in
+ * GitHub after the build, so the notes come from the release itself.
+ */
+export const releasePageUrl = (version: string) =>
+  `https://github.com/SaputraTanuwijaya/linodea/releases/tag/v${version}`;
+export const releaseApiUrl = (version: string) =>
+  `https://api.github.com/repos/SaputraTanuwijaya/linodea/releases/tags/v${version}`;
+
 // Bilingual feedback form. Spec and regenerate script: `docs/15_feedback_form.md`.
 // Editing the form's questions or theme does not change this URL, so only a
 // change to the URL itself needs a release.

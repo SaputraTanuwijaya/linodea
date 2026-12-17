@@ -58,6 +58,8 @@ export function AlertsSection({
             <button
               aria-pressed={isActive}
               className="min-w-0 flex-1 text-left"
+              // Keyboard focus shows on the whole card, not around this text.
+              data-focus="card"
               onClick={() => onPresenceChange(id)}
               type="button"
             >
