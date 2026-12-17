@@ -135,3 +135,5 @@ Linodea is free, with every feature included. If it saves you a forgotten call, 
 ## License
 
 Linodea is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may read, build, modify, and share it for any **noncommercial** purpose, including building from source yourself to verify a release; commercial use is reserved to the author. See [`LICENSE`](LICENSE) for the full terms; this note is a summary, not a substitute.
+
+Linodea is built on third-party libraries that keep their own licenses (mostly MIT and Apache-2.0). Their license texts and copyright notices are in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt), which also ships inside the installer and opens from Settings → Support → Third-party licenses. Regenerate it with `npm run notices` after changing dependencies (needs [`cargo-about`](https://github.com/EmbarkStudios/cargo-about)).
