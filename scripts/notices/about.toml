@@ -1,0 +1,33 @@
+# cargo-about config for THIRD_PARTY_NOTICES.txt (run via scripts/third-party-notices.mjs).
+#
+# Only what is compiled into the shipped Windows executable counts: build
+# scripts and dev/test dependencies never leave the build machine.
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# A licence missing from this list fails the run on purpose, so a new
+# copyleft or unknown licence is a decision, not a silent addition.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "BSL-1.0",
+    "0BSD",
+    "CC0-1.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+    "MPL-2.0",
+]
+
+# Linodea itself: its own LICENSE covers it, and the script leaves it out of
+# the notices. Accepted here only so the run can resolve the root crate.
+[linodea-desktop]
+accepted = ["PolyForm-Noncommercial-1.0.0"]

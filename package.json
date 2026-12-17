@@ -18,6 +18,7 @@
     "desktop:typecheck": "npm run typecheck -w @linodea/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "notices": "node scripts/third-party-notices.mjs"
   }
 }
