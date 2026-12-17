@@ -13,7 +13,12 @@ export function SettingsPage({
   bundle: SettingsBundle;
   focusSectionId?: string | null;
 }) {
-  const defaultSection = SETTINGS_SECTIONS[0]?.id ?? "";
+  // With no target section, open the one asking for attention (an update
+  // ready to install), so the menu's dot leads somewhere; else the first.
+  const defaultSection =
+    SETTINGS_SECTIONS.find((section) => section.badge?.(bundle))?.id ??
+    SETTINGS_SECTIONS[0]?.id ??
+    "";
   const [activeSectionId, setActiveSectionId] = useState(
     isKnownSection(focusSectionId) ? focusSectionId : defaultSection,
   );
@@ -45,10 +50,11 @@ export function SettingsPage({
         <div className="grid gap-1">
           {SETTINGS_SECTIONS.map((section) => {
             const active = section.id === activeSection.id;
+            const badged = section.badge?.(bundle) ?? false;
             return (
               <button
                 aria-current={active ? "page" : undefined}
-                className={`w-full rounded-md border-l-2 px-2.5 py-2 text-left text-xs transition ${
+                className={`flex w-full items-center justify-between gap-2 rounded-md border-l-2 px-2.5 py-2 text-left text-xs transition ${
                   active
                     ? "border-[var(--lin-text)] bg-[var(--lin-bg)] font-medium text-[var(--lin-text)]"
                     : "border-transparent text-[var(--lin-text-dim)] hover:bg-[var(--lin-bg)] hover:text-[var(--lin-text)]"
@@ -57,7 +63,14 @@ export function SettingsPage({
                 onClick={() => setActiveSectionId(section.id)}
                 type="button"
               >
-                {section.title(bundle.strings)}
+                <span className="truncate">{section.title(bundle.strings)}</span>
+                {badged ? (
+                  <span
+                    aria-label={bundle.strings.update.badgeLabel}
+                    className="h-2 w-2 shrink-0 rounded-full bg-[var(--lin-accent)]"
+                    role="img"
+                  />
+                ) : null}
               </button>
             );
           })}
