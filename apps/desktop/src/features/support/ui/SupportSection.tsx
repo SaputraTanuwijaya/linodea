@@ -1,14 +1,16 @@
 /**
  * Support section UI.
  *
- * Three external links: two donations (Ko-fi, Saweria) and a feedback form.
+ * Three external links: two donations (Ko-fi, Saweria) and a feedback form,
+ * plus the third-party licence notices bundled with the installer.
  * External navigation uses `openUrl`, which only works in the Tauri runtime.
  */
 
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ReactNode } from "react";
 
-import { KO_FI_URL, SAWERIA_URL } from "@/shared/config";
+import { KO_FI_URL, SAWERIA_URL, THIRD_PARTY_NOTICES_URL } from "@/shared/config";
 import type { Strings } from "@/shared/i18n";
 import { isTauriRuntime, openFeedbackForm } from "@/shared/lib";
 
@@ -16,6 +18,18 @@ export function SupportSection({ strings }: { strings: Strings }) {
   async function open(url: string) {
     if (!isTauriRuntime()) return;
     await openUrl(url);
+  }
+
+  // The notices file ships next to the executable. If it can't be opened (a
+  // dev run, a damaged install), show the same file online so the button
+  // still leads somewhere.
+  async function openLicenses() {
+    if (!isTauriRuntime()) return;
+    try {
+      await invoke("open_third_party_notices");
+    } catch {
+      await openUrl(THIRD_PARTY_NOTICES_URL);
+    }
   }
 
   return (
@@ -52,6 +66,23 @@ export function SupportSection({ strings }: { strings: Strings }) {
             accent
             label={strings.support.feedbackButton}
             onOpen={() => void openFeedbackForm()}
+          />
+        </div>
+      </section>
+
+      <section className="grid gap-3 border-t border-[var(--lin-border)] pt-4">
+        <div>
+          <p className="text-sm font-medium text-[var(--lin-text)]">
+            {strings.support.licensesTitle}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-[var(--lin-text-dim)]">
+            {strings.support.licensesHint}
+          </p>
+        </div>
+        <div>
+          <LinkButton
+            label={strings.support.licensesButton}
+            onOpen={() => void openLicenses()}
           />
         </div>
       </section>

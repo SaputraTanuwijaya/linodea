@@ -1,10 +1,15 @@
 /**
- * External support links, read by Settings → Support (all three) and the
+ * External support links, read by Settings → Support and the
  * `/feedback` slash command (feedback only).
  */
 
 export const KO_FI_URL = "https://ko-fi.com/stratsix";
 export const SAWERIA_URL = "https://saweria.co/stratsix";
+// Online copy of the licence notices that ship inside the installer. Settings →
+// Support opens the bundled file; this is only the fallback when it is missing
+// (a dev run that skipped the bundle step, or a broken install).
+export const THIRD_PARTY_NOTICES_URL =
+  "https://github.com/SaputraTanuwijaya/linodea/blob/main/THIRD_PARTY_NOTICES.txt";
 // Bilingual feedback form. Spec and regenerate script: `docs/15_feedback_form.md`.
 // Editing the form's questions or theme does not change this URL, so only a
 // change to the URL itself needs a release.

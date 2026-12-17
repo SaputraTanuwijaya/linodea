@@ -95,6 +95,9 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
+    "resources": {
+      "../../../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
