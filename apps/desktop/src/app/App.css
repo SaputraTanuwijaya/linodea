@@ -31,6 +31,14 @@ body,
   display: none;
 }
 
+/* Settings is driven from the keyboard (pages/settings): show where focus is.
+   :focus-visible keeps the ring off for mouse clicks. Several fields set
+   `outline-none`, hence !important (that utility is in a later layer). */
+.settings-keyboard :focus-visible {
+  outline: 2px solid var(--lin-accent) !important;
+  outline-offset: 2px;
+}
+
 /* ---------------------------------------------------------------
    Theme tokens.
 

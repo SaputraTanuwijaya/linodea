@@ -88,6 +88,8 @@ export interface Strings {
     clear: string;
   };
   settings: {
+    /** Sidebar footer: how to drive Settings without a mouse. */
+    keyboardHint: string;
     appearance: { title: string; hint: string };
     notifications: { title: string; hint: (max: number) => string };
     alerts: {
@@ -324,6 +326,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       clear: "Clear completed",
     },
     settings: {
+      keyboardHint: "Arrows or WASD to move · Enter to choose · Esc to go back",
       appearance: {
         title: "Appearance",
         hint: "Switch the look of the popup. New themes can be added later.",
@@ -599,6 +602,7 @@ const STRINGS: Record<LanguageId, Strings> = {
       clear: "Bersihkan selesai",
     },
     settings: {
+      keyboardHint: "Panah atau WASD untuk pindah · Enter untuk memilih · Esc untuk kembali",
       appearance: {
         title: "Tampilan",
         hint: "Ganti tema popup. Tema baru bisa ditambah nanti.",
