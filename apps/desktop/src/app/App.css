@@ -31,12 +31,40 @@ body,
   display: none;
 }
 
-/* Settings is driven from the keyboard (pages/settings): show where focus is.
-   :focus-visible keeps the ring off for mouse clicks. Several fields set
-   `outline-none`, hence !important (that utility is in a later layer). */
-.settings-keyboard :focus-visible {
+/* Settings and the confirm pop-up are driven from the keyboard: show where
+   focus is. :focus-visible keeps it off for mouse clicks. Several fields set
+   `outline-none`, hence !important (that utility is in a later layer).
+   - default: an accent ring around the control;
+   - data-focus="text" (link-style buttons): bold + underlined text instead;
+   - data-focus="card": the ring goes around the card that holds the button;
+   - choice cards get a dashed ring (see below). */
+.keyboard-nav :focus-visible {
   outline: 2px solid var(--lin-accent) !important;
   outline-offset: 2px;
+}
+.keyboard-nav [data-focus="text"]:focus-visible {
+  outline: none !important;
+  color: var(--lin-text);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 4px;
+}
+.keyboard-nav [data-focus="card"]:focus-visible {
+  outline: none !important;
+}
+.keyboard-nav :has(> [data-focus="card"]:focus-visible) {
+  outline: 2px solid var(--lin-accent);
+  outline-offset: 2px;
+}
+/* A choice card (theme, language, alert level) already shows a solid ring when
+   it is the selected one, in the same colour as focus. Focus on a card is
+   therefore dashed and set further out, so "where I am" never reads as
+   "what is chosen". */
+.keyboard-nav [aria-pressed]:not([data-focus]):focus-visible,
+.keyboard-nav :has(> [data-focus="card"]:focus-visible) {
+  outline-style: dashed !important;
+  outline-offset: 4px !important;
 }
 
 /* ---------------------------------------------------------------

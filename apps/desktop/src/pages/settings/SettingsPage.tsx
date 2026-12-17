@@ -64,7 +64,7 @@ export function SettingsPage({
 
   return (
     <section
-      className="settings-keyboard mt-3 grid h-[600px] grid-cols-[156px_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--lin-border)] bg-[var(--lin-bg)] shadow-2xl transition-colors"
+      className="keyboard-nav mt-3 grid h-[600px] grid-cols-[156px_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--lin-border)] bg-[var(--lin-bg)] shadow-2xl transition-colors"
       onKeyDown={keyboard.onKeyDown}
     >
       <nav

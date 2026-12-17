@@ -91,6 +91,7 @@ function ReleaseNotes({
           {strings.update.whatsNew(version)}
         </h2>
         <button
+          data-focus="text"
           className="shrink-0 text-xs text-[var(--lin-text-dim)] underline-offset-2 hover:text-[var(--lin-text)] hover:underline"
           onClick={() => {
             if (isTauriRuntime()) void openUrl(releasePageUrl(version));
