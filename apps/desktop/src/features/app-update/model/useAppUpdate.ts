@@ -25,6 +25,7 @@ import type { AppUpdateController, AppUpdateState } from "./types";
 import {
   checkForUpdate,
   downloadUpdate,
+  fetchReleaseNotes,
   installUpdate,
   readCurrentVersion,
   type Update,
@@ -44,6 +45,8 @@ export function useAppUpdate(): AppUpdateController {
     supported: isTauriRuntime(),
     currentVersion: null,
     nextVersion: null,
+    notes: null,
+    notesLoading: false,
   }));
 
   // The plugin hands back a Resource handle (it owns an `rid` on the Rust
@@ -62,6 +65,8 @@ export function useAppUpdate(): AppUpdateController {
           ...current,
           phase: "upToDate",
           nextVersion: null,
+          notes: null,
+          notesLoading: false,
         }));
         return;
       }
@@ -69,12 +74,26 @@ export function useAppUpdate(): AppUpdateController {
       // Found one: pull it down straight away. Downloading costs the user
       // nothing (no window, no restart), and it means the eventual click
       // applies instantly instead of stalling on a network transfer.
+      // The feed's own notes are used if it ever carries them; otherwise read
+      // them from the GitHub release, alongside the download.
+      const feedNotes = update.body?.trim() ? update.body : null;
       setState((current) => ({
         ...current,
         phase: "downloading",
         currentVersion: current.currentVersion ?? update.currentVersion,
         nextVersion: update.version,
+        notes: feedNotes,
+        notesLoading: feedNotes === null,
       }));
+      if (feedNotes === null) {
+        void fetchReleaseNotes(update.version).then((notes) => {
+          setState((current) =>
+            current.nextVersion === update.version
+              ? { ...current, notes, notesLoading: false }
+              : current,
+          );
+        });
+      }
       await downloadUpdate(update);
       setState((current) => ({ ...current, phase: "ready" }));
     } catch {

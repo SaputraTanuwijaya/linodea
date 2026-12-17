@@ -30,6 +30,13 @@ export interface AppUpdateState {
   currentVersion: string | null;
   /** Version offered by the feed, once a check has found one. */
   nextVersion: string | null;
+  /**
+   * Release notes for `nextVersion` (GitHub Markdown), once loaded. Null while
+   * loading, when the release has no text, or when GitHub could not be reached.
+   */
+  notes: string | null;
+  /** Whether the notes request for `nextVersion` is still in flight. */
+  notesLoading: boolean;
 }
 
 export interface AppUpdateController {

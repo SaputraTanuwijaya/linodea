@@ -153,6 +153,11 @@ export interface Strings {
     installButton: string;
     /** Tooltip on the ••• badge dot. */
     badgeLabel: string;
+    /** Heading over the release notes of the version being offered. */
+    whatsNew: (version: string) => string;
+    notesLoading: string;
+    notesUnavailable: string;
+    openReleasePage: string;
   };
   /** Settings → Support: donation links + feedback form. */
   support: {
@@ -407,6 +412,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       checkButton: "Check for updates",
       installButton: "Restart to update",
       badgeLabel: "An update is ready to install",
+      whatsNew: (version) => `What's new in ${version}`,
+      notesLoading: "Loading the release notes...",
+      notesUnavailable: "The release notes couldn't be loaded.",
+      openReleasePage: "Read on GitHub",
     },
     support: {
       intro:
@@ -678,6 +687,10 @@ const STRINGS: Record<LanguageId, Strings> = {
       checkButton: "Periksa pembaruan",
       installButton: "Mulai ulang untuk memperbarui",
       badgeLabel: "Pembaruan siap dipasang",
+      whatsNew: (version) => `Yang baru di versi ${version}`,
+      notesLoading: "Memuat catatan rilis...",
+      notesUnavailable: "Catatan rilis tidak bisa dimuat.",
+      openReleasePage: "Baca di GitHub",
     },
     support: {
       intro:
